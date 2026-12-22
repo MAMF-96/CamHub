@@ -1,0 +1,131 @@
+package com.camhub.app.presentation
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.camhub.app.di.AppContainer
+import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.integration.camera.pv.PvCameras
+import com.camhub.app.model.DeviceCommand
+import com.camhub.app.model.IntegrationConfig
+import com.camhub.app.model.RoomId
+import com.camhub.app.model.SmartDevice
+import com.camhub.app.ui.camera.pvNoticeText
+import com.camhub.app.ui.cameras.normalizeGridColumns
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class AppTab { CAMERAS, SETTINGS }
+
+data class UiMessage(val text: String, val isError: Boolean = false)
+
+private const val KEY_CAMERA_COLUMNS = "camera_grid_columns"
+
+class CamHubViewModel(private val c: AppContainer) : ViewModel() {
+    private val hub = c.hub
+    private val prefs = c.preferences
+    private val haptics = c.haptics
+
+    val cameras = hub.cameras
+    val integrations = hub.integrations
+    val languageCode = prefs.languageCode
+    val isDarkTheme = prefs.isDarkTheme
+    private val isArabic get() = languageCode.value == "ar"
+
+    private val _tab = MutableStateFlow(AppTab.CAMERAS)
+    val tab = _tab.asStateFlow()
+
+    /** Switching tabs closes the open camera. */
+    fun selectTab(t: AppTab) { if (_tab.value != t) selectDevice(null); _tab.value = t }
+
+    private val _selectedId = MutableStateFlow<String?>(null)
+    /** The open camera, with live updates; null once it is removed or paused. */
+    val selectedDevice: StateFlow<SmartDevice?> = combine(cameras, _selectedId) { list, id -> list.firstOrNull { it.id == id } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    fun selectDevice(id: String?) { _selectedId.value = id }
+
+    private val _messages = Channel<UiMessage>(Channel.BUFFERED)
+    val messages = _messages.receiveAsFlow()
+
+    /** Shows [text] in the app snackbar (e.g. a camera recording saved after its panel was closed). */
+    fun notify(text: String, isError: Boolean = false) { _messages.trySend(UiMessage(text, isError)) }
+
+    private fun fail(e: Throwable) {
+        haptics.error()
+        notify(e.message ?: if (isArabic) "حدث خطأ" else "Something went wrong", isError = true)
+    }
+
+    init {
+        viewModelScope.launch { PvCameras.notices.collect { n -> pvNoticeText(n, isArabic)?.let { (text, error) -> notify(text, error) } } }
+    }
+
+    private val _cameraColumns = MutableStateFlow(normalizeGridColumns(prefs.readBlob(KEY_CAMERA_COLUMNS)?.trim()?.toIntOrNull()))
+    /** Cameras grid layout (1, 2 or 4 columns), persisted. */
+    val cameraColumns = _cameraColumns.asStateFlow()
+    fun setCameraColumns(n: Int) {
+        val v = normalizeGridColumns(n)
+        _cameraColumns.value = v
+        prefs.writeBlob(KEY_CAMERA_COLUMNS, v.toString())
+    }
+
+    fun send(cmd: DeviceCommand) {
+        haptics.tick()
+        viewModelScope.launch { hub.sendCommand(cmd).onFailure(::fail) }
+    }
+
+    // ---- discovery ------------------------------------------------------------------------
+    val foundCameras = c.cameraScanner.found
+    val cameraScanning = c.cameraScanner.scanning
+    val cameraLastScan = c.cameraScanner.lastScan
+    val cameraDiscovery = c.cameraDiscoveryStore.settings
+    private val _addingCamera = MutableStateFlow<String?>(null)
+    val addingCamera = _addingCamera.asStateFlow()
+
+    fun scanCamerasNow() {
+        viewModelScope.launch {
+            if (c.cameraScanner.scanNow(force = true).isEmpty()) notify(if (isArabic) "لم يُعثر على كاميرات جديدة" else "No new cameras found")
+        }
+    }
+    fun setCameraAutoScan(on: Boolean) = c.cameraDiscoveryStore.setAutoScan(on)
+    fun setCameraScanInterval(minutes: Int) = c.cameraDiscoveryStore.setIntervalMinutes(minutes)
+    fun setCameraNotifications(on: Boolean) { c.cameraDiscoveryStore.setNotifications(on); if (on) c.systemNotifier.requestPermission() }
+    fun dismissFoundCamera(id: String) = c.cameraDiscoveryStore.dismiss(id)
+    fun resetDismissedCameras() = c.cameraDiscoveryStore.resetDismissed()
+
+    /** Adds a discovered camera, then opens it on the Cameras tab. */
+    fun addFoundCamera(cam: FoundCamera) {
+        if (_addingCamera.value != null) return
+        _addingCamera.value = cam.id
+        viewModelScope.launch {
+            hub.pair(cam.pairAddress, "${cam.kind.label} · ${cam.label}")
+                .onSuccess { d -> haptics.success(); _tab.value = AppTab.CAMERAS; selectDevice(d.id); notify((if (isArabic) "أُضيفت: " else "Added: ") + d.name) }
+                .onFailure(::fail)
+            _addingCamera.value = null
+        }
+    }
+
+    // ---- added cameras --------------------------------------------------------------------
+    fun addIntegration(cfg: IntegrationConfig) = viewModelScope.launch {
+        hub.addIntegration(cfg)
+        haptics.success()
+        notify((if (isArabic) "تم الحفظ: " else "Saved: ") + cfg.name)
+    }
+    fun removeIntegration(id: String) = viewModelScope.launch {
+        if (_selectedId.value?.startsWith("$id:") == true) selectDevice(null)
+        hub.removeIntegration(id)
+    }
+    fun setIntegrationEnabled(id: String, on: Boolean) = viewModelScope.launch { hub.setIntegrationEnabled(id, on) }
+
+    fun updateDevice(id: String, name: String?, room: RoomId?) = viewModelScope.launch {
+        hub.updateDevice(id, name, room).onSuccess { haptics.success() }.onFailure(::fail)
+    }
+
+    fun setLanguage(code: String) = prefs.setLanguageCode(code)
+    fun setDarkTheme(dark: Boolean) = prefs.setDarkTheme(dark)
+}

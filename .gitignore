@@ -1,0 +1,20 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+
+# Gradle / Kotlin Multiplatform
+.gradle/
+.kotlin/
+local.properties
+*.iml
+.idea/
+captures/
+iosApp/*.xcodeproj/xcuserdata/
+iosApp/*.xcodeproj/project.xcworkspace/xcuserdata/
+iosApp/build/
+iosApp/DerivedData/

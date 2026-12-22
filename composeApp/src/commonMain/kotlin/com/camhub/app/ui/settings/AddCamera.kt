@@ -1,0 +1,284 @@
+package com.camhub.app.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import com.camhub.app.integration.net.platformSupportsLocalHub
+import com.camhub.app.model.CameraProtocol
+import com.camhub.app.model.IntegrationConfig
+import com.camhub.app.model.IntegrationHealth
+import com.camhub.app.model.IntegrationKind
+import com.camhub.app.model.IntegrationStatus
+import com.camhub.app.model.normalizeV720DeviceId
+import com.camhub.app.presentation.CamHubViewModel
+import com.camhub.app.ui.components.Button
+import com.camhub.app.ui.components.GlassPanel
+import com.camhub.app.ui.components.IconTile
+import com.camhub.app.ui.components.SegmentedTabs
+import com.camhub.app.ui.components.Switch
+import com.camhub.app.ui.components.TextButton
+import com.camhub.app.ui.theme.HomeColors
+import com.camhub.app.ui.theme.Lucide
+import com.camhub.app.ui.theme.mono
+
+private fun IntegrationKind.label(arabic: Boolean) = if (arabic) labelAr else label
+
+private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else when (this) {
+    IntegrationKind.CAMERA -> "كاميرات Wi-Fi تدعم ONVIF أو RTSP أو MJPEG أو اللقطات"
+    IntegrationKind.V720 -> "كاميرات A9 / Naxclow الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
+    IntegrationKind.PV_NOVATEK -> "كاميرات LawMate PV (تطبيق PV Cam Viewer، مثل كوب القهوة PV-CC10W) عبر شبكة Wi-Fi الخاصة بها"
+}
+
+/** "Add camera": pick a camera kind, then fill in its form. */
+@Composable
+fun AddCameraFlow(vm: CamHubViewModel, arabic: Boolean, onDismiss: () -> Unit) {
+    var kind by remember { mutableStateOf<IntegrationKind?>(null) }
+    val k = kind
+    if (k != null) {
+        IntegrationDialog(
+            initial = IntegrationConfig("", k, k.label(arabic), k.defaultHost),
+            arabic = arabic,
+            onSave = { vm.addIntegration(it); onDismiss() },
+            onDismiss = onDismiss,
+        )
+        return
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        GlassPanel(Modifier.widthIn(max = 480.dp).fillMaxWidth(), opaque = true, contentPadding = 16.dp) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(if (arabic) "إضافة كاميرا" else "Add a camera", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                // V720 and PV cameras need LAN sockets, which browsers don't have.
+                (if (platformSupportsLocalHub) IntegrationKind.entries else listOf(IntegrationKind.CAMERA)).forEach { c ->
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { kind = c }.padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        KindBadge()
+                        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+                            Text(c.label(arabic), fontWeight = FontWeight.SemiBold)
+                            Text(c.blurb(arabic), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun KindBadge() = IconTile(Lucide.Video, MaterialTheme.colorScheme.primary, size = 40.dp, iconSize = 18.dp)
+
+/** One added camera with its live health: tap to edit, switch to pause, bin to remove (asks first). */
+@Composable
+internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubViewModel) {
+    var editing by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    val name = st.config.name
+    if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
+    if (removing) AlertDialog(
+        onDismissRequest = { removing = false },
+        title = { Text(if (arabic) "إزالة «$name»؟" else "Remove “$name”?") },
+        text = { Text(if (arabic) "ستُنسى إعدادات الكاميرا. الصور ومقاطع الفيديو المحفوظة تبقى." else "Its settings are forgotten. Saved photos and videos stay.") },
+        confirmButton = { TextButton(onClick = { removing = false; vm.removeIntegration(st.config.id) }) { Text(if (arabic) "إزالة" else "Remove", color = MaterialTheme.colorScheme.error) } },
+        dismissButton = { TextButton(onClick = { removing = false }) { Text(if (arabic) "إلغاء" else "Cancel") } },
+    )
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val (color, health) = when (val h = st.health) {
+        IntegrationHealth.Online -> (if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF15803D) else HomeColors.Mint) to (if (arabic) "متصلة" else "Online")
+        IntegrationHealth.Connecting -> MaterialTheme.colorScheme.tertiary to (if (arabic) "جارٍ الاتصال…" else "Connecting…")
+        is IntegrationHealth.Failed -> MaterialTheme.colorScheme.error to (if (arabic) "لا تستجيب: " else "Not reachable: ") + h.message
+        IntegrationHealth.Stopped -> muted to (if (st.config.enabled) (if (arabic) "متوقفة" else "Stopped") else (if (arabic) "موقوفة مؤقتاً" else "Paused"))
+    }
+    GlassPanel(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = if (arabic) "تعديل" else "Edit") { editing = true }, contentPadding = 14.dp) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            KindBadge()
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Switch(
+                checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
+                modifier = Modifier.semantics { contentDescription = if (arabic) "تشغيل $name" else "$name enabled" },
+            )
+            Box(Modifier.padding(start = 4.dp).size(44.dp).clip(RoundedCornerShape(12.dp)).clickable { removing = true }, contentAlignment = Alignment.Center) {
+                Icon(Lucide.Trash2, if (arabic) "إزالة $name" else "Remove $name", Modifier.size(16.dp), tint = muted)
+            }
+        }
+    }
+}
+
+/** An IPv4 address or a host name; not a URL. */
+internal fun isValidHost(host: String): Boolean {
+    val parts = host.split('.')
+    return if (parts.all { p -> p.isNotEmpty() && p.all { it in '0'..'9' } }) parts.size == 4 && parts.all { it.length <= 3 && it.toInt() <= 255 }
+    else Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?").matches(host)
+}
+
+@Composable
+private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSave: (IntegrationConfig) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(initial.name) }
+    var host by remember { mutableStateOf(initial.host) }
+    var port by remember { mutableStateOf(initial.port.toString()) }
+    var user by remember { mutableStateOf(initial.username) }
+    var pass by remember { mutableStateOf(initial.password) }
+    var camProto by remember { mutableStateOf(initial.cameraProtocol) }
+    var streamPath by remember { mutableStateOf(initial.streamPath) }
+    var snapPath by remember { mutableStateOf(initial.snapshotPath) }
+    var v720Id by remember { mutableStateOf(initial.v720DeviceId) }
+    val k = initial.kind
+    val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
+    val hostError = host.isNotEmpty() && !isValidHost(host)
+    Dialog(onDismissRequest = onDismiss) {
+        GlassPanel(Modifier.widthIn(max = 480.dp).fillMaxWidth(), opaque = true, contentPadding = 16.dp) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        KindBadge(); Spacer(Modifier.width(12.dp))
+                        Text(k.label(arabic), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        when (k) {
+                            IntegrationKind.CAMERA -> if (arabic) "أدخل عنوان IP للكاميرا. «تلقائي» يجرّب ONVIF ثم مسارات MJPEG واللقطات الشائعة ثم RTSP. اسم المستخدم وكلمة المرور هما حساب الكاميرا (ONVIF/RTSP)."
+                                else "Enter the camera's IP. Auto tries ONVIF, then common MJPEG & snapshot paths, then RTSP. Username/password are the camera's own (ONVIF/RTSP) account."
+                            IntegrationKind.V720 -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا (اسمها عادةً يبدأ بـ Nax_ أو بمعرّف الكاميرا، مثل Nax_22000A000001)، ثم أضِفها. العنوان الافتراضي 192.168.169.1 والمنفذ 6123. ميزة تجريبية: الفيديو والاستماع والتحدث والأشعة تحت الحمراء والقلب وبطاقة SD."
+                                else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
+                            IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
+                                else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view, record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(name, { name = it }, label = { Text(if (arabic) "الاسم" else "Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(host, { host = it.trim() }, label = { Text(if (arabic) "العنوان" else "IP / host") }, singleLine = true,
+                            placeholder = { Text("192.168.1.50") }, modifier = Modifier.weight(2f), isError = hostError,
+                            supportingText = if (hostError) ({ Text(if (arabic) "أدخل عنوان IP أو اسم مضيف فقط، مثل 192.168.1.50" else "Enter just an IP or host name, like 192.168.1.50") }) else null)
+                        OutlinedTextField(port, { port = it.filter(Char::isDigit) }, label = { Text(if (arabic) "المنفذ" else "Port") }, singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), isError = portNumber == null,
+                            supportingText = if (portNumber == null) ({ Text("1–65535") }) else null)
+                    }
+                    if (k == IntegrationKind.CAMERA) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(user, { user = it }, label = { Text(if (arabic) "المستخدم" else "Username") }, singleLine = true, modifier = Modifier.weight(1f))
+                            OutlinedTextField(pass, { pass = it }, label = { Text(if (arabic) "كلمة المرور" else "Password") }, singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.weight(1f))
+                        }
+                        CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
+                    }
+                    if (k == IntegrationKind.V720) V720Fields(arabic, v720Id) { v720Id = it }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") }
+                    Button(enabled = isValidHost(host) && portNumber != null, onClick = {
+                        onSave(initial.copy(
+                            name = name.trim().ifBlank { k.label(arabic) }, host = host, port = portNumber ?: k.defaultPort,
+                            username = user, password = pass,
+                            cameraProtocol = camProto, streamPath = streamPath.trim(), snapshotPath = snapPath.trim(),
+                            v720DeviceId = normalizeV720DeviceId(v720Id),
+                        ))
+                    }) { Text(if (arabic) "حفظ والاتصال" else "Save & connect") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CameraFields(
+    arabic: Boolean,
+    protocol: CameraProtocol, onProtocol: (CameraProtocol) -> Unit,
+    streamPath: String, onStreamPath: (String) -> Unit,
+    snapshotPath: String, onSnapshotPath: (String) -> Unit,
+) {
+    Text(if (arabic) "البروتوكول" else "Protocol", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SegmentedTabs(
+        items = CameraProtocol.entries, selected = protocol, onSelect = onProtocol,
+        label = { p -> if (arabic && p == CameraProtocol.AUTO) "تلقائي" else if (p == CameraProtocol.SNAPSHOT) (if (arabic) "لقطة" else "Snap") else p.label },
+    )
+    Text(
+        when (protocol) {
+            CameraProtocol.AUTO -> if (arabic) "الأسهل: يكتشف الإعداد بنفسه." else "Easiest: figures the camera out by itself."
+            CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP — يعمل على كل المنصات (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG — plays on every platform (ESP32-CAM, IP Webcam app…)."
+            CameraProtocol.SNAPSHOT -> if (arabic) "صورة ثابتة كل ثانية — الأخف على الشبكة." else "A still every second — lightest on the network."
+            CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان؛ العرض المباشر على أندرويد، ولقطات في غيره." else "Full video + audio; live on Android, snapshots elsewhere."
+            CameraProtocol.ONVIF -> if (arabic) "يقرأ عناوين البث واللقطات من الكاميرا (Hikvision وDahua وReolink وTapo…)." else "Asks the camera for its stream & snapshot URLs (Hikvision, Dahua, Reolink, Tapo…)."
+        },
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    if (protocol != CameraProtocol.SNAPSHOT && protocol != CameraProtocol.ONVIF) OutlinedTextField(
+        streamPath, onStreamPath, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (arabic) "مسار البث (اختياري)" else "Stream path (optional)") },
+        placeholder = { Text(if (protocol == CameraProtocol.RTSP) "/live  ·  /h264  ·  /11  ·  /stream1" else "/video  ·  /mjpeg  ·  rtsp://…") },
+    )
+    OutlinedTextField(
+        snapshotPath, onSnapshotPath, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (arabic) "مسار اللقطة (اختياري)" else "Snapshot path (optional)") },
+        placeholder = { Text("/snapshot.jpg  ·  /cgi-bin/snapshot.cgi") },
+    )
+    if (platformSupportsLocalHub) Text(
+        if (arabic) "كاميرا V720 / A9 (Naxclow) بنقطة اتصال خاصة بها؟ ارجع واختر «كاميرا V720 (نقطة اتصال)»."
+        else "V720 / A9 (Naxclow) camera with its own hotspot? Go back and pick “V720 camera (AP)”.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+    ) else Text(
+        if (arabic) "في المتصفح تعمل فقط الكاميرات التي تسمح بالوصول من صفحات الويب (CORS). تطبيق الهاتف أو سطح المكتب يدعم كل الأنواع."
+        else "In the browser only cameras that allow access from web pages (CORS) work. The mobile and desktop apps support every kind.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+    )
+}
+
+@Composable
+private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -> Unit) {
+    OutlinedTextField(
+        deviceId, onDeviceId, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (arabic) "معرّف الكاميرا (اختياري)" else "Camera ID (optional)") },
+        placeholder = { Text("Nax_22000A000001") },
+        supportingText = {
+            Text(
+                if (deviceId.isBlank()) (if (arabic) "اتركه فارغاً ليُقرأ من الكاميرا. يمكنك لصق اسم الشبكة Nax_…" else "Leave blank to read it from the camera. You can paste the Nax_… hotspot name.")
+                else (if (arabic) "سيُستخدم: " else "Will use: ") + normalizeV720DeviceId(deviceId),
+            )
+        },
+    )
+    Text(
+        if (arabic) "الاستماع والتحدث عبر الكاميرا يعملان على أندرويد وسطح المكتب. الكاميرات التي يبدأ معرّفها بـ 22 قد لا تحتوي على مكبّر صوت."
+        else "Listening and hold-to-talk work on Android and desktop. Cameras whose ID starts with 22 may not have a speaker.",
+        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
+    )
+}

@@ -1,0 +1,50 @@
+# Cameras
+
+Add cameras in **Settings, Integrations** (or accept a discovered one on the Cameras tab). Camera kinds:
+
+| Kind | For | Default port |
+|---|---|---|
+| IP camera (`CAMERA`) | ONVIF, RTSP, MJPEG and snapshot (JPEG) Wi-Fi cameras | 80 |
+| V720 camera (AP) (`V720`) | Naxclow V720 and A9 mini cameras in hotspot mode, experimental | 6123 (host 192.168.169.1) |
+| PV camera (LawMate) (`PV_NOVATEK`) | LawMate PV-series cameras (PV-CC10W coffee cup) | 80 (host 192.168.1.254) |
+
+## IP, ONVIF and MJPEG
+
+Enter the camera's host and the stream or snapshot URL. For ONVIF cameras use the camera's address and the ONVIF user. If no picture appears, try the manufacturer's MJPEG or snapshot URL first; it is the most compatible.
+
+## V720 (AP mode)
+
+The V720 integration talks to the camera's own Wi-Fi hotspot, raw TCP on `192.168.169.1:6123`.
+
+1. Join the phone or computer to the camera's Wi-Fi network.
+2. Add a V720 camera; keep the default host.
+3. Open the live view. Controls (labelled Experimental in the app): pan and tilt (hold to move), lens selection on dual-lens models, quality, motion sensitivity, SD card, record mode, format SD, connect the camera to your home Wi-Fi, hotspot password, AP mode, battery refresh, reboot, power off.
+
+| Feature | Status |
+|---|---|
+| Live view and audio from the camera | Verified on one real V720 |
+| Photo and video capture to the device | Saves the current frame as a photo; recordings in progress are finished and saved when the panel closes |
+| SD card browse, download, delete | Implemented; deleting asks for confirmation |
+| Talk-back (phone microphone to camera speaker) | Press and hold the mic for 200 ms. Half-duplex: the camera's audio is muted while you talk. Best effort, see below |
+| Wi-Fi setup | SSID 1 to 32 bytes; password empty (open) or 8 to 36 characters |
+
+Talk-back caveat: the official app picks a capability profile from the first two characters of the camera ID. IDs starting with **22** are marked as having no phone-to-camera audio, and the stock app would not try. The camera may still accept the audio, but if you hear nothing, the unit probably has no speaker. Cam Hub shows a hint for such IDs. Details: `protocols/v720-talkback.md`. Other commands: `protocols/v720-features.md`.
+
+## PV Cam Viewer cameras (Novatek and HiSilicon)
+
+LawMate PV cameras use their own Wi-Fi. Join it (default Wi-Fi password in the vendor sheet is `88888888`; change it) and add a PV camera.
+
+| Family | Address | Control | Live view |
+|---|---|---|---|
+| Novatek (NVT), for example PV-CC10W | 192.168.1.254 | HTTP and XML, no authentication | RTSP `rtsp://192.168.1.254/xxxx.mov` |
+| HiSilicon | gateway `.1`, default 192.168.0.1 | HTTP CGI | RTSP on port 554 |
+
+The Novatek protocol (record start and stop, resolution, loop recording, SD file list, format) is documented in `protocols/pv-cam-novatek.md`. The app's PV panel lists and downloads files from the camera's SD card and can delete them after confirmation. Other families in the vendor app (iCatch) are not supported.
+
+## SD card tips
+
+Format the card from the camera panel (Format SD on V720) rather than on a computer when you can. Novatek cameras report "SD full".
+
+## Not hardware-verified
+
+Only V720 live view was verified on a real device. Everything else about cameras was tested against simulators and recorded fixtures.
