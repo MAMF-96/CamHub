@@ -8,6 +8,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.Direction
+import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
@@ -48,14 +49,24 @@ class DeviceSmokeTest {
     private fun text(s: String, timeoutMs: Long = 20_000) = find(By.text(s), s, timeoutMs)
     private fun startsWith(s: String, timeoutMs: Long = 20_000) = find(By.text(Pattern.compile(Pattern.quote(s) + ".*", Pattern.DOTALL)), s, timeoutMs)
 
+    /** Live pictures and arriving cameras redraw the screen: what was found may be gone a moment later. */
+    private fun tap(what: () -> UiObject2) {
+        repeat(4) { try { return what().click() } catch (_: StaleObjectException) { Thread.sleep(300) } }
+        what().click()
+    }
+
+    private fun scroll(d: Direction, part: Float) {
+        try { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(d, part) } catch (_: StaleObjectException) { }
+    }
+
     private fun launch() {
         context.startActivity(context.packageManager.getLaunchIntentForPackage(context.packageName)!!.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK or Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 
     /** Fields in the dialog, top to bottom: name, host, port, then what the camera kind needs. */
     private fun addCamera(kind: String, name: String, vararg more: Pair<Int, String>, check: () -> Unit = {}) {
-        text("Add camera").click()
-        text(kind).click()
+        tap { text("Add camera") }
+        tap { text(kind) }
         text("Save & connect")
         fun field(i: Int) = device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000)[i]
         field(0).text = name
@@ -63,14 +74,14 @@ class DeviceSmokeTest {
         more.forEach { (i, v) -> field(i).text = v }
         screenshot("add_$name")
         check()
-        text("Save & connect").click()
+        tap { text("Save & connect") }
         assertTrue(device.wait(Until.gone(By.text("Save & connect")), 10_000), "dialog closes")
     }
 
     private fun scrollTo(sel: BySelector, what: String): UiObject2 {
         repeat(8) {
             device.findObject(sel)?.let { return it }
-            device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 0.6f)
+            scroll(Direction.DOWN, 0.6f)
         }
         return find(sel, what, 3_000)
     }
@@ -79,12 +90,12 @@ class DeviceSmokeTest {
 
     /** Pan/tilt; motion alert and time-lapse with the app off the screen. */
     private fun watchesInTheBackground() {
-        text("Porch").click()
-        scrollTo(By.text("Door"), "saved position").click()
+        tap { text("Porch") }
+        tap { scrollTo(By.text("Door"), "saved position") }
         screenshot("pan_tilt")
-        scrollTo(By.text("Motion alerts"), "Motion alerts").click()
-        scrollTo(By.text("Time-lapse"), "Time-lapse").click()
-        scrollTo(By.text("5 s"), "5 s").click()
+        tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
+        tap { scrollTo(By.text("Time-lapse"), "Time-lapse") }
+        tap { scrollTo(By.text("5 s"), "5 s") }
         scrollTo(By.text("Save now"), "Save now")
         startsWith("Now: ")
         screenshot("watching")
@@ -96,17 +107,17 @@ class DeviceSmokeTest {
         screenshot("motion_alert")
         device.pressBack()
         launch()
-        text("Porch", 40_000).click()
-        scrollTo(By.text("Save now"), "Save now").click()
+        tap { text("Porch", 40_000) }
+        tap { scrollTo(By.text("Save now"), "Save now") }
         startsWith("Time-lapse saved")
         screenshot("timelapse_saved")
-        scrollTo(By.text("Time-lapse"), "Time-lapse").click()
+        tap { scrollTo(By.text("Time-lapse"), "Time-lapse") }
         // Up again: the list is at its end.
-        repeat(3) { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.UP, 0.4f) }
-        scrollTo(By.text("Motion alerts"), "Motion alerts").click()
+        repeat(3) { scroll(Direction.UP, 0.4f) }
+        tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         Thread.sleep(3_000)
         assertTrue("WatchService" !in shell("dumpsys activity services ${context.packageName}"), "nothing left to watch: the service ends")
-        find(By.desc("Back"), "Back").click()
+        tap { find(By.desc("Back"), "Back") }
     }
 
     @Test
@@ -118,49 +129,58 @@ class DeviceSmokeTest {
         addCamera("IP camera", "Porch", 2 to "8084", 3 to "admin", 4 to "cam123")
         text("MJPEG", 40_000)
         screenshot("ip_online")
-        text("Porch").click()
+        tap { text("Porch") }
         text("Fullscreen")
-        startsWith("Photo").click()
+        tap { startsWith("Photo") }
         startsWith("Photo saved")
         screenshot("ip_camera")
-        text("Record").click()
+        tap { text("Record") }
         startsWith("Stop ")
         Thread.sleep(3_000)
-        startsWith("Stop ").click()
+        tap { startsWith("Stop ") }
         startsWith("Video saved")
         screenshot("ip_recorded")
-        text("Night boost").click()
+        tap { text("Night boost") }
         text("Boost off")
         screenshot("night_boost")
-        find(By.desc("Back"), "Back").click()
+        tap { find(By.desc("Back"), "Back") }
         watchesInTheBackground()
+
+        addCamera("IP camera", "Phone", 2 to "8092")
+        text("Phone", 40_000)
+        text("2 online of 2", 40_000)
+        tap { text("Phone") }
+        tap { scrollTo(By.text("Torch"), "Torch") }
+        Thread.sleep(1_500)
+        screenshot("phone_controls")
+        tap { find(By.desc("Back"), "Back") }
 
         addCamera("V720 camera (AP)", "Pocket") { text("Join camera Wi-Fi") }
         text("V720", 40_000)
-        text("Pocket").click()
+        tap { text("Pocket") }
         text("Fullscreen")
         screenshot("v720_camera")
-        scrollTo(By.text("Night IR"), "Night IR").click()
+        tap { scrollTo(By.text("Night IR"), "Night IR") }
         Thread.sleep(1_500)
         screenshot("v720_controls")
-        find(By.desc("Back"), "Back").click()
+        tap { find(By.desc("Back"), "Back") }
 
         addCamera("PV camera (LawMate)", "Cup", 2 to "8085")
         text("RTSP", 40_000)
-        text("Cup").click()
+        tap { text("Cup") }
         scrollTo(By.text("Record to SD"), "Record to SD")
         screenshot("pv_controls")
-        find(By.desc("Back"), "Back").click()
+        tap { find(By.desc("Back"), "Back") }
 
-        text("Media").click()
+        tap { text("Media") }
         Thread.sleep(2_000)
         screenshot("media")
 
-        text("Settings").click()
+        tap { text("Settings") }
         scrollTo(By.text("Date and time stamp"), "stamp setting")
         screenshot("recording_settings")
-        scrollTo(By.text("العربية"), "Arabic").click()
-        text("الكاميرات").click()
+        tap { scrollTo(By.text("العربية"), "Arabic") }
+        tap { text("الكاميرات") }
         screenshot("arabic")
 
         // Saved cameras and the language survive a new start of the activity.

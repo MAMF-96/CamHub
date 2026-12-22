@@ -93,6 +93,8 @@ def ptz_reply(op, body):
 
 class Camera(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
+    # The address the client used: 127.0.0.1 here, 10.0.2.2 from the Android emulator.
+    def here(self, xml): return xml.replace("127.0.0.1:8084", self.headers.get("Host", "127.0.0.1:8084"))
     def digest_gate(self):
         """True when the request carries valid Digest credentials; otherwise answers 401 + challenge (Basic is rejected)."""
         if digest_header_ok(self.headers.get("Authorization"), "GET"): return True
@@ -138,7 +140,7 @@ class Camera(BaseHTTPRequestHandler):
             print("CAMERA ONVIF <-", op, detail, flush=True)
             return self.send(400, x, fault(detail, "NoToken")) if reply is None else self.send(200, x, soap(reply))
         if op == "GetCapabilities":
-            return self.send(200, x, soap("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>"))
+            return self.send(200, x, soap(self.here("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>")))
         if op == "GetProfiles":
             return self.send(200, x, soap('<trt:GetProfilesResponse><trt:Profiles token="main" fixed="true"><tt:Name>MainStream</tt:Name>'
                 '<tt:VideoEncoderConfiguration token="v0"><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>'
@@ -148,7 +150,7 @@ class Camera(BaseHTTPRequestHandler):
         if op == "GetStreamUri":
             return self.send(200, x, soap("<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://127.0.0.1:8554/live?profile=main&amp;x=1</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>"))
         if op == "GetSnapshotUri":
-            return self.send(200, x, soap("<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>http://127.0.0.1:8084/snapshot.jpg</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>"))
+            return self.send(200, x, soap(self.here("<trt:GetSnapshotUriResponse><trt:MediaUri><tt:Uri>http://127.0.0.1:8084/snapshot.jpg</tt:Uri></trt:MediaUri></trt:GetSnapshotUriResponse>")))
         self.send(400, x, fault("Unsupported " + op))
 
 threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", 8084), Camera).serve_forever, daemon=True).start()
