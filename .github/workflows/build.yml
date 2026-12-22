@@ -90,11 +90,12 @@ jobs:
           sleep 30
           xcrun simctl io "$ID" screenshot ios.png
           ps -p "$PID" || { echo "The app stopped after launch"; ls ~/Library/Logs/DiagnosticReports; cat ~/Library/Logs/DiagnosticReports/CamHub* | head -80; exit 1; }
+      # Debug: linking the optimised one takes over an hour on this runner.
       - name: Unsigned .ipa
         run: |
-          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Release -sdk iphoneos \
-            -derivedDataPath build/ios CODE_SIGNING_ALLOWED=NO -quiet
-          mkdir Payload && cp -r build/ios/Build/Products/Release-iphoneos/CamHub.app Payload/
+          xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp -configuration Debug -sdk iphoneos \
+            -derivedDataPath build/ios ENABLE_DEBUG_DYLIB=NO CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir Payload && cp -r build/ios/Build/Products/Debug-iphoneos/CamHub.app Payload/
           zip -qr CamHub-ios-unsigned.ipa Payload
       - uses: actions/upload-artifact@v4
         if: always()
