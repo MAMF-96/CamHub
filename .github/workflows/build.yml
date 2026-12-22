@@ -37,7 +37,7 @@ jobs:
         run: ./gradlew :composeApp:assembleDebug
       - name: Linux packages (.deb, .rpm, portable app dir)
         run: |
-          ./gradlew :composeApp:packageDeb :composeApp:packageRpm :composeApp:packageAppImage
+          ./gradlew :composeApp:packageDeb :composeApp:packageRpm :composeApp:createDistributable
           tar -C composeApp/build/compose/binaries/main/app -czf composeApp/build/compose/binaries/main/CamHub-linux-x64.tar.gz CamHub
       - name: Web (Wasm)
         run: ./gradlew :composeApp:wasmJsBrowserDistribution

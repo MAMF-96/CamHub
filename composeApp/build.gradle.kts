@@ -147,7 +147,7 @@ compose.desktop {
             targetFormats(
                 TargetFormat.Dmg, TargetFormat.Pkg, // macOS
                 TargetFormat.Msi, TargetFormat.Exe, // Windows
-                TargetFormat.Deb, TargetFormat.Rpm, TargetFormat.AppImage, // Linux
+                TargetFormat.Deb, TargetFormat.Rpm, // Linux
             )
             packageName = "CamHub"
             packageVersion = camhubInstallerVersion
