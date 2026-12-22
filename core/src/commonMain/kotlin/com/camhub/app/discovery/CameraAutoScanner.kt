@@ -33,8 +33,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 /**
  * Looks for cameras on the Wi-Fi the device is on, and tells the user about new ones.
  *
- * Scans on [start], when the network changes and every `intervalMinutes` while the app is in the foreground
- * (and [active]). It only runs while the app process is alive: there is no background service.
+ * Scans on [start], when the network changes and every `intervalMinutes` while the app is in the foreground.
+ * It only runs while the app process is alive: there is no background service.
  * Cameras that are already integrations or that the user dismissed never show up in [found].
  */
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -44,8 +44,6 @@ class CameraAutoScanner(
     private val integrations: StateFlow<List<IntegrationConfig>>,
     private val detector: CameraDetector,
     private val notifier: SystemNotifier,
-    /** False while scanning is unwanted (or on the web): nothing is scanned. */
-    private val active: Flow<Boolean> = flowOf(true),
     private val network: () -> Flow<String?> = ::networkChanges,
     private val arabic: () -> Boolean = { false },
     private val now: () -> Long = ::currentTimeMillis,
@@ -76,8 +74,8 @@ class CameraAutoScanner(
     fun start() {
         if (job != null) return
         job = scope.launch {
-            val interval = combine(active, store.settings.map { it.autoScan to it.intervalMinutes }.distinctUntilChanged(), _foreground) { on, (auto, mins), fg ->
-                if (on && auto && fg) mins else null
+            val interval = combine(store.settings.map { it.autoScan to it.intervalMinutes }.distinctUntilChanged(), _foreground) { (auto, mins), fg ->
+                if (auto && fg) mins else null
             }.distinctUntilChanged()
             interval.flatMapLatest { mins -> if (mins == null) emptyFlow() else triggers(mins) }
                 .collect { forced -> scanNow(force = forced) }

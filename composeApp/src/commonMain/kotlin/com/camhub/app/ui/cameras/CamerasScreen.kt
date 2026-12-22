@@ -53,10 +53,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.camhub.app.integration.net.platformSupportsLocalHub
 import com.camhub.app.media.MediaItem
 import com.camhub.app.media.MediaLibrary
-import com.camhub.app.media.MediaSaver
 import com.camhub.app.media.groupMediaByCamera
 import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
@@ -140,7 +138,7 @@ private fun CamerasHome(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean,
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (platformSupportsLocalHub) PillButton(
+                    PillButton(
                         if (scanning) (if (arabic) "جارٍ البحث…" else "Scanning…") else if (arabic) "ابحث الآن" else "Scan now",
                         onClick = vm::scanCamerasNow, enabled = !scanning, icon = if (scanning) Lucide.LoaderCircle else Lucide.Radar, style = PillStyle.Outline,
                     )
@@ -218,8 +216,7 @@ private fun EmptyCameras(arabic: Boolean) {
             com.camhub.app.ui.components.IconTile(Lucide.Video, HomeColors.Cyan)
             Text(if (arabic) "لا كاميرات بعد" else "No cameras yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                if (!platformSupportsLocalHub) (if (arabic) "اضغط «إضافة كاميرا» لإضافة كاميرا IP." else "Tap “Add camera” to add an IP camera.")
-                else if (arabic) "اضغط «ابحث الآن» أو «إضافة كاميرا» (كاميرا IP أو V720 أو PV)." else "Tap “Scan now” or “Add camera” (IP camera, V720 or PV).",
+                if (arabic) "اضغط «ابحث الآن» أو «إضافة كاميرا» (كاميرا IP أو V720 أو PV)." else "Tap “Scan now” or “Add camera” (IP camera, V720 or PV).",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -289,7 +286,7 @@ private fun BoxScope.LiveLayer(d: SmartDevice, arabic: Boolean, vm: CamHubViewMo
                 vm.notify(n.text, n.isError)
             }
         }
-        if (feed.canRecord && MediaSaver.supportsRecording) TileButton(
+        if (feed.canRecord) TileButton(
             if (recorder.recording) Lucide.Square else Lucide.CircleDot,
             if (recorder.recording) (if (arabic) "إيقاف" else "Stop") else if (arabic) "تسجيل" else "Record",
             enabled = !recorder.saving, tint = HomeColors.Coral,
@@ -314,15 +311,6 @@ private fun TileButton(icon: androidx.compose.ui.graphics.vector.ImageVector, la
 
 @Composable
 private fun CameraMediaSection(arabic: Boolean, pad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
-    if (!MediaLibrary.supported) {
-        Box(modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-            Text(
-                if (arabic) "الصور والفيديو تُحفظ في مجلد التنزيلات في المتصفح." else "In the browser, photos and videos go straight to your downloads folder.",
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        return
-    }
     var items by remember { mutableStateOf<List<MediaItem>?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     var deleting by remember { mutableStateOf<MediaItem?>(null) }
@@ -384,7 +372,7 @@ private fun MediaRow(item: MediaItem, arabic: Boolean, onDelete: () -> Unit) {
                 )
             }
             if (MediaLibrary.canOpen) IconButton(onClick = { MediaLibrary.open(item) }) { Icon(Icons.AutoMirrored.Rounded.OpenInNew, if (arabic) "فتح" else "Open") }
-            if (MediaLibrary.canDelete) IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, if (arabic) "حذف" else "Delete") }
+            IconButton(onClick = onDelete) { Icon(Icons.Rounded.Delete, if (arabic) "حذف" else "Delete") }
         }
     }
 }

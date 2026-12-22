@@ -14,12 +14,10 @@ class MediaItem(
 
 /**
  * Lists, opens and deletes what [MediaSaver] stored (Android MediaStore Pictures/CamHub + Movies/CamHub,
- * desktop ~/Pictures/CamHub + ~/Videos/CamHub, iOS Documents/CamHub). The browser has no file system: [supported] = false.
+ * iOS Documents/CamHub).
  */
 expect object MediaLibrary {
-    val supported: Boolean
     val canOpen: Boolean
-    val canDelete: Boolean
     /** Newest first. Never throws: unreadable folders are empty. */
     suspend fun list(): List<MediaItem>
     suspend fun delete(item: MediaItem): Boolean

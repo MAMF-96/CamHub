@@ -10,7 +10,7 @@ interface AppendStore {
     fun readAll(block: (ByteArray, Int) -> Unit)
 }
 
-/** In-memory [AppendStore] (tests, web). */
+/** In-memory [AppendStore] (tests). */
 class MemoryAppendStore(initial: Int = 64 * 1024) : AppendStore {
     private var buf = ByteArray(initial)
     private var len = 0

@@ -5,7 +5,6 @@ import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraAutoScanner
 import com.camhub.app.discovery.CameraDiscoveryStore
 import com.camhub.app.discovery.LanCameraDetector
-import com.camhub.app.integration.net.platformSupportsLocalHub
 import com.camhub.app.platform.HapticFeedback
 import com.camhub.app.platform.NoOpHaptics
 import com.camhub.app.platform.SystemNotifier
@@ -19,7 +18,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -41,7 +39,7 @@ class AppContainer(
 
     val cameraDiscoveryStore = CameraDiscoveryStore(preferences)
 
-    /** Finds cameras on the current Wi-Fi; inactive in the browser, which can't open LAN sockets. */
+    /** Finds cameras on the current Wi-Fi. */
     val cameraScanner = CameraAutoScanner(
         scope = appScope,
         store = cameraDiscoveryStore,
@@ -49,7 +47,6 @@ class AppContainer(
             .stateIn(appScope, SharingStarted.Eagerly, hub.integrations.value.map { it.config }),
         detector = LanCameraDetector(lanHttpClient, configuredHosts = { hub.integrations.value.map { it.config.host } }),
         notifier = systemNotifier,
-        active = flowOf(platformSupportsLocalHub),
         arabic = { preferences.languageCode.value == "ar" },
     )
 

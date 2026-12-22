@@ -30,7 +30,6 @@ object AndroidAppContext {
 }
 
 actual object MediaSaver {
-    actual val supportsRecording: Boolean = true
     actual val canOpen: Boolean = true
 
     private val ctx get() = AndroidAppContext.context

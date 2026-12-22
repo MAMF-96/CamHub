@@ -8,7 +8,7 @@ interface PcmPlayer {
     fun close()
 }
 
-/** True where [openPcmPlayer] can play audio (Android AudioTrack, desktop javax.sound). */
+/** True where [openPcmPlayer] can play audio (Android AudioTrack; not on iOS yet). */
 expect val pcmPlaybackSupported: Boolean
 
 /** Where [PcmPlayer.write] runs: it blocks when the device buffer is full, so it must not take a shared pool thread. */

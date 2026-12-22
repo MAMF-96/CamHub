@@ -67,7 +67,7 @@ private val fallbackCameraClient by lazy {
 /** HTTP client used to pull camera pictures. App provides the LAN client. */
 val LocalCameraHttpClient = staticCompositionLocalOf<HttpClient> { fallbackCameraClient }
 
-/** True where [NativeVideoPlayer] can really play RTSP/HLS (Android); elsewhere it falls back to snapshots. */
+/** True where [NativeVideoPlayer] can really play RTSP/HLS (Android); iOS falls back to snapshots. */
 expect val nativeVideoSupported: Boolean
 
 /**

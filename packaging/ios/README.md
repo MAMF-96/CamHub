@@ -1,7 +1,7 @@
 # CamHub on iOS
 
-CI (`.github/workflows/build.yml`) only links the iOS simulator framework; it does not produce an app or `.ipa`.
-Build the app on a Mac with Xcode, or make an unsigned `.ipa` there and sideload it.
+CI (`.github/workflows/build.yml`) starts the app in the iOS simulator and uploads an unsigned `.ipa` (artifact `ios`).
+Sideload that one, or build on a Mac with Xcode.
 
 The Xcode project is generated from `iosApp/project.yml` with [XcodeGen](https://github.com/yonaskolb/XcodeGen):
 

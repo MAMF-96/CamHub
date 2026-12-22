@@ -28,7 +28,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.camhub.app.APP_VERSION
 import com.camhub.app.discovery.CAMERA_SCAN_INTERVALS_MINUTES
-import com.camhub.app.integration.net.platformSupportsLocalHub
 import com.camhub.app.presentation.CamHubViewModel
 import com.camhub.app.ui.components.Button
 import com.camhub.app.ui.components.CardTitle
@@ -52,7 +51,7 @@ fun SettingsScreen(vm: CamHubViewModel, arabic: Boolean) {
         Column(Modifier.widthIn(max = 1020.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(LocalStrings.current.settings, style = MaterialTheme.typography.headlineSmall)
             AddedCamerasSection(vm, arabic)
-            if (platformSupportsLocalHub) CameraDiscoverySection(vm, arabic)
+            CameraDiscoverySection(vm, arabic)
             SettingsCard(if (arabic) "المظهر واللغة" else "Appearance & language", Lucide.Globe) {
                 FlowRow(
                     Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp),

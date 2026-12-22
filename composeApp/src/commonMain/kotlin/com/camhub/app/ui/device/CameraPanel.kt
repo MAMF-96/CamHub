@@ -53,7 +53,6 @@ import com.camhub.app.integration.camera.pv.PvCamera
 import com.camhub.app.integration.camera.pv.PvCameras
 import com.camhub.app.integration.camera.pv.PvState
 import com.camhub.app.integration.camera.redactCredentials
-import com.camhub.app.media.MediaSaver
 import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
@@ -192,7 +191,7 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
         }
     }
     val canPhoto = feed != null
-    val canRecord = feed?.canRecord == true && MediaSaver.supportsRecording
+    val canRecord = feed?.canRecord == true
     fun photo() {
         val f = feed ?: return
         scope.launch { notice = runCatching { savePhoto(f, name) }.toNotice(arabic, if (arabic) "الصورة" else "Photo") }
@@ -268,10 +267,6 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
     if (!fullscreen) CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.fillMaxWidth())
     if (feed != null && !feed.canRecord) Text(
         if (arabic) "هذه الكاميرا تعطي لقطات فقط: التقاط الصور متاح، وتسجيل الفيديو يحتاج بث MJPEG." else "This camera gives snapshots only: photos work, video recording needs an MJPEG stream.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (feed != null && feed.canRecord && !MediaSaver.supportsRecording) Text(
-        if (arabic) "تسجيل الفيديو غير متاح في المتصفح؛ استخدم تطبيق أندرويد أو iOS أو سطح المكتب." else "Video recording isn't available in the browser; use the Android, iOS or desktop app.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     if (native && pvCam == null) Text(

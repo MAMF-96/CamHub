@@ -1,6 +1,6 @@
 # Cameras
 
-Add cameras in **Settings, Integrations** (or accept a discovered one on the Cameras tab). Camera kinds:
+Add cameras with **Add camera** (or accept a discovered one on the Cameras tab). Camera kinds:
 
 | Kind | For | Default port |
 |---|---|---|
@@ -16,7 +16,7 @@ Enter the camera's host and the stream or snapshot URL. For ONVIF cameras use th
 
 The V720 integration talks to the camera's own Wi-Fi hotspot, raw TCP on `192.168.169.1:6123`.
 
-1. Join the phone or computer to the camera's Wi-Fi network.
+1. Join the phone to the camera's Wi-Fi network.
 2. Add a V720 camera; keep the default host.
 3. Open the live view. Controls (labelled Experimental in the app): pan and tilt (hold to move), lens selection on dual-lens models, quality, motion sensitivity, SD card, record mode, format SD, connect the camera to your home Wi-Fi, hotspot password, AP mode, battery refresh, reboot, power off.
 
@@ -43,7 +43,7 @@ The Novatek protocol (record start and stop, resolution, loop recording, SD file
 
 ## SD card tips
 
-Format the card from the camera panel (Format SD on V720) rather than on a computer when you can. Novatek cameras report "SD full".
+Format the card from the camera panel (Format SD on V720) when you can. Novatek cameras report "SD full".
 
 ## Not hardware-verified
 

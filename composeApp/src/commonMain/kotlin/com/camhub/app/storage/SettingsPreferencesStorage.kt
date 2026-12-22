@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * [PreferencesStorage] on top of multiplatform-settings
- * (SharedPreferences on Android, NSUserDefaults on iOS, java.util.prefs on Desktop, localStorage on the web).
+ * (SharedPreferences on Android, NSUserDefaults on iOS).
  */
 class SettingsPreferencesStorage(
     private val settings: Settings = Settings(),

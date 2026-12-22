@@ -24,7 +24,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.camhub.app.di.AppContainer
 import com.camhub.app.discovery.FoundCamera
-import com.camhub.app.integration.net.platformSupportsLocalHub
 import com.camhub.app.presentation.CamHubViewModel
 import com.camhub.app.ui.components.GlassPanel
 import kotlinx.datetime.Instant
@@ -34,7 +33,6 @@ import kotlinx.datetime.toLocalDateTime
 /** Starts the automatic camera scan and keeps it in step with the app being in the foreground. Renders nothing. */
 @Composable
 fun CameraDiscoveryEffects(container: AppContainer) {
-    if (!platformSupportsLocalHub) return
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(container) { container.cameraScanner.start() }
     DisposableEffect(lifecycle) {

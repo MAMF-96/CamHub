@@ -1,7 +1,14 @@
 package com.camhub.app.integration.net
 
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.Socket
+import io.ktor.network.sockets.aSocket
+import io.ktor.network.sockets.openReadChannel
+import io.ktor.network.sockets.openWriteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 
 /** An open raw TCP connection. [output] is not auto-flushed: call `flush()` after writing. */
 interface TcpConnection {
@@ -11,18 +18,22 @@ interface TcpConnection {
 }
 
 /**
- * Opens raw TCP connections (MQTT, ESPHome SSE, LAN port probes). Backed by ktor-network on
- * Android, iOS and Desktop. Browsers cannot open raw sockets, so the web actual throws
- * [UnsupportedOperationException] — cameras that need it require the desktop/mobile app.
+ * Opens raw TCP connections (camera protocols, LAN port probes) with ktor-network.
  * One connector owns one selector: [close] it when done (closing it does not close open connections' sockets).
  */
-expect class TcpConnector() {
-    suspend fun connect(host: String, port: Int): TcpConnection
-    fun close()
+class TcpConnector {
+    private val selector = SelectorManager(Dispatchers.IO)
+
+    suspend fun connect(host: String, port: Int): TcpConnection {
+        val socket = aSocket(selector).tcp().connect(host, port)
+        return KtorTcpConnection(socket)
+    }
+
+    fun close() = selector.close()
 }
 
-/** False on the web: browsers cannot open the raw TCP sockets some cameras need. */
-expect val platformSupportsLocalHub: Boolean
-
-const val RAW_TCP_UNSUPPORTED_MESSAGE =
-    "Browsers cannot open raw TCP sockets — use the CamHub desktop or mobile app for this camera"
+private class KtorTcpConnection(private val socket: Socket) : TcpConnection {
+    override val input: ByteReadChannel = socket.openReadChannel()
+    override val output: ByteWriteChannel = socket.openWriteChannel(autoFlush = false)
+    override fun close() = socket.close()
+}

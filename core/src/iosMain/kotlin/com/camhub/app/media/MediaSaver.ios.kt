@@ -25,7 +25,6 @@ import kotlinx.cinterop.CPointer
 
 @OptIn(ExperimentalForeignApi::class)
 actual object MediaSaver {
-    actual val supportsRecording: Boolean = true
     actual val canOpen: Boolean = false
 
     private fun dir(kind: String): String {

@@ -1,7 +1,7 @@
 # Cam Hub
 
 One app for your Wi-Fi cameras. No account, no cloud, no server: the app talks to the camera directly on your network.
-Android, iOS, Windows, macOS, Linux; English and Arabic (right to left). The camera part of
+Android and iOS, phones and tablets; English and Arabic (right to left). The camera part of
 [HomeCore](https://github.com/MAMF-96/HomeCore), as its own app.
 
 | Camera | How |
@@ -15,28 +15,24 @@ Android, iOS, Windows, macOS, Linux; English and Arabic (right to left). The cam
 - Finds new cameras on the network and can notify you, while the app is open
 
 What works on which platform, and known limits: [docs/cameras.md](docs/cameras.md).
-The web build runs, but browsers cannot open raw sockets, so V720 and discovery do not work there.
 
 ## Build
 
-JDK 17+ (CI uses 21) and, for Android, the Android SDK (platform 35).
+JDK 17+ (CI uses 21) and the Android SDK (platform 35).
 
 ```bash
 ./gradlew :composeApp:assembleDebug          # composeApp/build/outputs/apk/debug/
-./gradlew :composeApp:run                    # desktop
-./gradlew :composeApp:packageDistributionForCurrentOS
-./gradlew :composeApp:wasmJsBrowserDevelopmentRun
 ```
 
-iOS: see [packaging/ios/README.md](packaging/ios/README.md).
+iOS needs a Mac with Xcode: see [packaging/ios/README.md](packaging/ios/README.md).
+Every push also builds the APK and an unsigned `.ipa` (Actions tab, Artifacts).
 
 ## Test
 
 ```bash
-./gradlew :core:desktopTest :composeApp:desktopTest
-
 python3 tools/camera-sim/fake_cameras.py &   # simulated IP, V720 and PV cameras on localhost
-CAMERA_SIM_LIVE=1 ./gradlew :composeApp:desktopTest --rerun --tests '*CameraSimLiveTest*'
+CAMERA_SIM_LIVE=1 ./gradlew :core:testDebugUnitTest :composeApp:testDebugUnitTest
+./gradlew :composeApp:connectedDebugAndroidTest   # uses the app on a running emulator, with the same simulator
 ```
 
 AI testers on emulated phones: [docs/mobile-agent-testers.md](docs/mobile-agent-testers.md).

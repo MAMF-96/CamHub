@@ -100,7 +100,7 @@ class CameraRecorder {
      * ends the recording. What was written before such an error is still saved when possible.
      */
     fun start(feed: CameraFeed, cameraName: String, onAutoStop: (Result<SavedMedia>) -> Unit) {
-        if (recording || saving || !feed.canRecord || !MediaSaver.supportsRecording) return
+        if (recording || saving || !feed.canRecord) return
         val t = MediaSaver.newTempFile()
         val audio = feed.audio
         val w = AviMjpegWriter(t, withAudio = audio != null, audioSampleRate = ALaw.SAMPLE_RATE)

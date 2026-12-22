@@ -13,9 +13,7 @@ import java.io.File
 
 /** Android: MediaStore `Pictures/CamHub` + `Movies/CamHub` (API 29+), else the plain folders [MediaSaver] used. */
 actual object MediaLibrary {
-    actual val supported: Boolean = true
     actual val canOpen: Boolean = true
-    actual val canDelete: Boolean = true
 
     private val ctx get() = AndroidAppContext.context
 

@@ -15,9 +15,7 @@ import platform.Foundation.timeIntervalSince1970
 /** iOS: the app's `Documents/CamHub/{Photos,Videos}` (see [MediaSaver]). Opening needs a share sheet, so it is not offered. */
 @OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
 actual object MediaLibrary {
-    actual val supported: Boolean = true
     actual val canOpen: Boolean = false
-    actual val canDelete: Boolean = true
 
     private fun root(): String? {
         val docs = NSFileManager.defaultManager.URLsForDirectory(NSDocumentDirectory, NSUserDomainMask).firstOrNull()

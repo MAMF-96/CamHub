@@ -11,9 +11,6 @@ import android.media.audiofx.AutomaticGainControl
 import android.media.audiofx.NoiseSuppressor
 import com.camhub.app.CamHubApplication
 import com.camhub.app.media.AndroidAppContext
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 actual val micCaptureSupported: Boolean = true
 
@@ -70,6 +67,3 @@ actual fun openMicCapture(): MicCapture? {
         null
     }
 }
-
-@OptIn(ExperimentalCoroutinesApi::class)
-internal actual val micDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)

@@ -191,7 +191,7 @@ class CameraIntegration(
             null
         }
         val explicit = explicitStream()
-        // MJPEG plays on every platform (incl. desktop/iOS/web), so it wins over RTSP when both exist.
+        // MJPEG plays on Android and iOS, so it wins over RTSP when both exist.
         val mjpeg = when {
             explicit != null && !explicit.startsWith("rtsp://") -> http(explicit).takeIf { looksLikeMjpeg(http, it, credentialHost = config.host) }
             explicit == null -> firstMjpeg(CameraPaths.mjpeg)

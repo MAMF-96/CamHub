@@ -22,7 +22,7 @@ private val MD5_K = intArrayOf(
 /**
  * Small pure-Kotlin MD5 (RFC 1321). Only used for HTTP Digest authentication (RFC 2617), which
  * mandates MD5 — never for anything security-sensitive of our own. No platform crypto, so it
- * behaves identically on every target including the browser.
+ * behaves identically on every target.
  */
 fun md5(input: ByteArray): ByteArray {
     var a0 = 0x67452301

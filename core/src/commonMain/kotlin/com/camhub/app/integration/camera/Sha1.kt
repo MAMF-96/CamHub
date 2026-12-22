@@ -5,7 +5,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 
 /**
  * Small pure-Kotlin SHA-1 (FIPS 180-4). Only used for the ONVIF WS-Security PasswordDigest,
- * which must work identically on every target including the browser — so no platform crypto.
+ * which must work identically on every target — so no platform crypto.
  */
 fun sha1(input: ByteArray): ByteArray {
     var h0 = 0x67452301

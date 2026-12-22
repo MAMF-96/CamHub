@@ -2,6 +2,9 @@ package com.camhub.app.ui.camera
 
 import com.camhub.app.integration.camera.v720.V720
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
@@ -22,10 +25,10 @@ interface MicCapture {
 /** Sample rate of talk-back audio (the camera plays 8 kHz A-law). */
 const val MIC_SAMPLE_RATE = 8_000
 
-/** True where [openMicCapture] can record (Android AudioRecord, desktop javax.sound). */
+/** True where [openMicCapture] can record (Android AudioRecord; not on iOS yet). */
 expect val micCaptureSupported: Boolean
 
-/** Android: RECORD_AUDIO granted. Desktop: true (the device is only known once opened). Elsewhere: false. */
+/** Android: RECORD_AUDIO granted. iOS: false. */
 expect fun micPermissionGranted(): Boolean
 
 /** Android: asks for RECORD_AUDIO via the activity's launcher (answer arrives later: the user holds the button again). */
@@ -38,10 +41,11 @@ expect fun requestMicPermission()
 expect fun openMicCapture(): MicCapture?
 
 /**
- * Dispatcher for blocking mic reads: a one-thread view of `Dispatchers.IO` where it exists (Android, desktop, iOS), so a
- * blocked read never starves `Dispatchers.Default` or the speaker's [audioDispatcher]. `Dispatchers.Default` on wasm.
+ * Dispatcher for blocking mic reads: a one-thread view of `Dispatchers.IO`, so a blocked read never starves
+ * `Dispatchers.Default` or the speaker's [audioDispatcher].
  */
-internal expect val micDispatcher: CoroutineDispatcher
+@OptIn(ExperimentalCoroutinesApi::class)
+private val micDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 class MicUnavailableException(message: String) : Exception(message)
 

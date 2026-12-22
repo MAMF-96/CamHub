@@ -163,7 +163,7 @@ private fun CompactShell(vm: CamHubViewModel, arabic: Boolean) {
     }
 }
 
-/** Desktop / tablets: labelled sidebar + content + camera side panel. */
+/** Tablets: labelled sidebar + content + camera side panel. */
 @Composable
 private fun ExpandedShell(vm: CamHubViewModel, arabic: Boolean, wide: Boolean) {
     val tab by vm.tab.collectAsState()

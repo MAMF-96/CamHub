@@ -40,7 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
-import com.camhub.app.integration.net.platformSupportsLocalHub
 import com.camhub.app.model.CameraProtocol
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.IntegrationHealth
@@ -84,8 +83,7 @@ fun AddCameraFlow(vm: CamHubViewModel, arabic: Boolean, onDismiss: () -> Unit) {
         GlassPanel(Modifier.widthIn(max = 480.dp).fillMaxWidth(), opaque = true, contentPadding = 16.dp) {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(if (arabic) "إضافة كاميرا" else "Add a camera", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                // V720 and PV cameras need LAN sockets, which browsers don't have.
-                (if (platformSupportsLocalHub) IntegrationKind.entries else listOf(IntegrationKind.CAMERA)).forEach { c ->
+                IntegrationKind.entries.forEach { c ->
                     Row(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable { kind = c }.padding(vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -182,8 +180,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Enter the camera's IP. Auto tries ONVIF, then common MJPEG & snapshot paths, then RTSP. Username/password are the camera's own (ONVIF/RTSP) account."
                             IntegrationKind.V720 -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا (اسمها عادةً يبدأ بـ Nax_ أو بمعرّف الكاميرا، مثل Nax_22000A000001)، ثم أضِفها. العنوان الافتراضي 192.168.169.1 والمنفذ 6123. ميزة تجريبية: الفيديو والاستماع والتحدث والأشعة تحت الحمراء والقلب وبطاقة SD."
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
-                            IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
-                                else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view, record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
+                            IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
+                                else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view (Android only), record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
                         },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -237,9 +235,9 @@ private fun CameraFields(
     Text(
         when (protocol) {
             CameraProtocol.AUTO -> if (arabic) "الأسهل: يكتشف الإعداد بنفسه." else "Easiest: figures the camera out by itself."
-            CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP — يعمل على كل المنصات (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG — plays on every platform (ESP32-CAM, IP Webcam app…)."
+            CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP — يعمل على أندرويد وiOS (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG — plays on Android and iOS (ESP32-CAM, IP Webcam app…)."
             CameraProtocol.SNAPSHOT -> if (arabic) "صورة ثابتة كل ثانية — الأخف على الشبكة." else "A still every second — lightest on the network."
-            CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان؛ العرض المباشر على أندرويد، ولقطات في غيره." else "Full video + audio; live on Android, snapshots elsewhere."
+            CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان؛ العرض المباشر على أندرويد، ولقطات على iOS." else "Full video + audio; live on Android, snapshots on iOS."
             CameraProtocol.ONVIF -> if (arabic) "يقرأ عناوين البث واللقطات من الكاميرا (Hikvision وDahua وReolink وTapo…)." else "Asks the camera for its stream & snapshot URLs (Hikvision, Dahua, Reolink, Tapo…)."
         },
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -254,13 +252,9 @@ private fun CameraFields(
         label = { Text(if (arabic) "مسار اللقطة (اختياري)" else "Snapshot path (optional)") },
         placeholder = { Text("/snapshot.jpg  ·  /cgi-bin/snapshot.cgi") },
     )
-    if (platformSupportsLocalHub) Text(
+    Text(
         if (arabic) "كاميرا V720 / A9 (Naxclow) بنقطة اتصال خاصة بها؟ ارجع واختر «كاميرا V720 (نقطة اتصال)»."
         else "V720 / A9 (Naxclow) camera with its own hotspot? Go back and pick “V720 camera (AP)”.",
-        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
-    ) else Text(
-        if (arabic) "في المتصفح تعمل فقط الكاميرات التي تسمح بالوصول من صفحات الويب (CORS). تطبيق الهاتف أو سطح المكتب يدعم كل الأنواع."
-        else "In the browser only cameras that allow access from web pages (CORS) work. The mobile and desktop apps support every kind.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
     )
 }
@@ -279,8 +273,8 @@ private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -
         },
     )
     Text(
-        if (arabic) "الاستماع والتحدث عبر الكاميرا يعملان على أندرويد وسطح المكتب. الكاميرات التي يبدأ معرّفها بـ 22 قد لا تحتوي على مكبّر صوت."
-        else "Listening and hold-to-talk work on Android and desktop. Cameras whose ID starts with 22 may not have a speaker.",
+        if (arabic) "الاستماع والتحدث عبر الكاميرا يعملان على أندرويد فقط، وليس على iOS بعد. الكاميرات التي يبدأ معرّفها بـ 22 قد لا تحتوي على مكبّر صوت."
+        else "Listening and hold-to-talk work on Android only, not on iOS yet. Cameras whose ID starts with 22 may not have a speaker.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
     )
 }

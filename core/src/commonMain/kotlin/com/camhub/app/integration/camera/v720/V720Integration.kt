@@ -521,7 +521,9 @@ class V720Integration(
                 s.write(V720Messages.connect(s.target, now))
                 s.write(V720Messages.baseInfo(s.target, now))
                 withTimeoutOrNull(8_000) { answered.await() } ?: error("No answer from a V720 camera at ${config.host}:${config.port}")
-                if (_devices.value.isEmpty() || _devices.value.first().isOnline.not()) _devices.value = listOf(device)
+                // compareAndSet: the reader may be storing the base info right now, and that newer copy must win.
+                val prev = _devices.value
+                if (prev.isEmpty() || !prev.first().isOnline) _devices.compareAndSet(prev, listOf(device))
                 session = s
                 _health.value = IntegrationHealth.Online
                 onOnline()

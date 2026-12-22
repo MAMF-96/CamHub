@@ -12,13 +12,9 @@ interface TempMediaFile : AppendStore {
  * Where captures go, per platform:
  *  - Android: MediaStore `Pictures/CamHub`, `Movies/CamHub` (API 29+, no permission); on API 26–28 the public folders
  *    when WRITE_EXTERNAL_STORAGE is granted, else the app's own external Pictures/Movies folder.
- *  - Desktop: `~/Pictures/CamHub`, `~/Videos/CamHub`.
  *  - iOS: the app's `Documents/CamHub` (Files app → On My iPhone → CamHub when file sharing is enabled).
- *  - Web: photos (and finished files) are offered as a browser download; live recording is not supported.
  */
 expect object MediaSaver {
-    /** Live recording needs a temp file to stream into (not on the web). */
-    val supportsRecording: Boolean
     /** True where [open] can hand a saved file to the system viewer/player. */
     val canOpen: Boolean
     fun newTempFile(): TempMediaFile
