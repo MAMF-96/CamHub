@@ -9,6 +9,9 @@ import com.camhub.app.discovery.CameraProbeOptions
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
 import com.camhub.app.integration.camera.CameraHttpException
+import com.camhub.app.integration.camera.jpegWidth
+import com.camhub.app.integration.camera.ExtraControl
+import com.camhub.app.integration.camera.CameraExtras
 import com.camhub.app.integration.camera.OnvifFault
 import com.camhub.app.integration.camera.OnvifPreset
 import com.camhub.app.integration.camera.PtzCameras
@@ -98,6 +101,64 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 class CameraSimLiveTest {
     private fun client() = HttpClient(httpEngineFactory()) { expectSuccess = false; install(HttpTimeout) { requestTimeoutMillis = 6_000 } }
+
+    /** ESP32-CAM (stream one port up) and IP Webcam with their own controls, and a go2rtc server. */
+    @Test
+    fun espIpWebcamAndGo2rtc() {
+        if (System.getenv("CAMERA_SIM_LIVE") != "1") return
+        runBlocking {
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            val http = client()
+            try {
+                val hub = CameraHub(scope, DebugLogger(), testStorage(), http)
+                hub.connect()
+                suspend fun state(port: Int) = Json.parseToJsonElement(http.get("http://127.0.0.1:$port/sim/state").bodyAsText()).jsonObject
+                suspend fun camera(kind: IntegrationKind, name: String, port: Int): SmartDevice {
+                    val id = hub.addIntegration(IntegrationConfig("", kind, name, "127.0.0.1", port = port)).id
+                    return withTimeout(15_000) { hub.cameras.first { l -> l.any { it.id.startsWith("$id:") && it.isOnline } } }.first { it.id.startsWith("$id:") }
+                }
+                suspend fun extras(d: SmartDevice) = withTimeout(10_000) { CameraExtras.observe(d.id).first { it != null }!! }
+                suspend fun frames(d: SmartDevice) = withTimeout(10_000) { mjpegFrames(http, d.streamUrl!!).take(2).toList() }
+                    .also { l -> assertTrue(l.all(::isJpeg) && !l[0].contentEquals(l[1])) }
+
+                val esp = camera(IntegrationKind.CAMERA, "Esp", 8090)
+                assertEquals("http://127.0.0.1:8091/stream", esp.streamUrl)
+                assertEquals("http://127.0.0.1:8090/capture", esp.snapshotUrl)
+                frames(esp)
+                val espExtras = extras(esp)
+                assertEquals(listOf("led_intensity", "framesize", "quality", "brightness", "hmirror", "vflip"), espExtras.controls.value.map { it.key })
+                espExtras.set("led_intensity", 128)
+                espExtras.set("framesize", 10)
+                espExtras.set("vflip", 1)
+                state(8090).let { s -> assertEquals(listOf(128, 10, 1), listOf("led_intensity", "framesize", "vflip").map { s.getValue(it).jsonPrimitive.int }) }
+                assertEquals(640, jpegWidth(fetchSnapshot(http, esp.snapshotUrl!!)))
+
+                val phone = camera(IntegrationKind.CAMERA, "Phone", 8092)
+                assertEquals("http://127.0.0.1:8092/video", phone.streamUrl)
+                assertEquals("http://127.0.0.1:8092/shot.jpg", phone.snapshotUrl)
+                frames(phone)
+                val phoneExtras = extras(phone)
+                phoneExtras.set("torch", 1)
+                phoneExtras.set("ffc", 1)
+                phoneExtras.set("night_vision", 1)
+                phoneExtras.set("focus")
+                state(8092).let { s -> listOf("torch", "ffc", "night_vision", "focus").forEach { assertEquals("on", s.getValue(it).jsonPrimitive.content, it) } }
+                assertTrue((phoneExtras.controls.value.first { it.key == "torch" } as ExtraControl.Toggle).on)
+
+                camera(IntegrationKind.GO2RTC, "Server", 1984)
+                val streams = withTimeout(10_000) { hub.cameras.first { l -> l.count { it.streamKind == CameraStreamKind.RTSP } == 2 } }.filter { it.streamKind == CameraStreamKind.RTSP }
+                assertEquals(listOf("porch", "Back yard"), streams.map { it.name })
+                assertEquals("rtsp://127.0.0.1:8554/Back%20yard", streams[1].streamUrl)
+                val stills = streams.map { fetchSnapshot(http, it.snapshotUrl!!) }
+                assertTrue(stills.all(::isJpeg) && !stills[0].contentEquals(stills[1]))
+                hub.disconnect()
+                assertEquals(null, CameraExtras.get(esp.id))
+            } finally {
+                scope.cancel()
+                http.close()
+            }
+        }
+    }
 
     /** IP cameras (ONVIF, MJPEG, Digest auth, WS-Discovery) and the V720 camera (video, audio, talk-back, SD card, settings). */
     @Test

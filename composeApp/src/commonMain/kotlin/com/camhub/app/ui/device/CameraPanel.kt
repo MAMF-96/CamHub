@@ -65,6 +65,7 @@ import com.camhub.app.ui.camera.CameraRecorder
 import com.camhub.app.ui.camera.CameraView
 import com.camhub.app.ui.camera.CaptureNotice
 import com.camhub.app.ui.camera.CaptureNoticeBar
+import com.camhub.app.ui.camera.ExtraControls
 import com.camhub.app.ui.camera.HoldToTalkButton
 import com.camhub.app.ui.camera.PtzControls
 import com.camhub.app.ui.camera.PvSdCardDialog
@@ -289,6 +290,7 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     PtzControls(d.id, d.isOnline, arabic, onNotice = { notice = it })
+    ExtraControls(d.id, d.isOnline, arabic, onNotice = { notice = it })
     WatchControls(d, vm, arabic, onNotice = { notice = it })
     val pv = pvCam
     if (v720) V720Controls(d, vm, arabic, talk, onNotice = { notice = it })

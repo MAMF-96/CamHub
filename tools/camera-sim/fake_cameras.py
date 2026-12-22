@@ -7,6 +7,10 @@ Simulates (TCP/UDP servers bind 127.0.0.1 except WS-Discovery, which listens on 
   - V720 / A9 camera in AP mode on TCP :6123 (live JPEG/A-law stream, settings, SD card, talk-back).
     Code 9000 is a sim-only hook that reports what the sim received.
   - LawMate PV cameras: Novatek CGI on TCP :8085 with event socket on :3333, and HiSilicon hisnet CGI on :8086.
+  - ESP32-CAM (CameraWebServer): /status, /control, /capture on TCP :8090, /stream on :8091.
+  - "IP Webcam" Android app on TCP :8092: /video, /shot.jpg, /status.json, torch / front camera / night vision / focus.
+  - go2rtc server on TCP :1984: /api/streams and /api/frame.jpeg, streams "porch" and "Back yard" (no RTSP).
+  GET /sim/state on :8090, :8092 and :1984 is a sim-only hook that reports state and commands.
 
 Requires only the python3 standard library. Pillow is optional: if it is installed, snapshots are drawn
 with a label; otherwise a built-in 8x8 JPEG is served.
@@ -557,5 +561,91 @@ for port, handler in ((NVT_PORT, NovatekCam), (HISI_PORT, HisiCam)):
     except OSError as e:
         print("pv sim on", port, "disabled:", e, flush=True)
 threading.Thread(target=nvt_events, daemon=True).start()
+# ---- ESP32-CAM (Espressif's CameraWebServer example, app_httpd.cpp): web server and, one port up, the stream server
+ESP = {"framesize": 6, "quality": 10, "brightness": 0, "contrast": 0, "hmirror": 0, "vflip": 0, "led_intensity": 0}
+ESP_SIZES = {6: (320, 240), 10: (640, 480), 11: (800, 600), 13: (1280, 720), 15: (1600, 1200)}
+IPW = {"torch": "off", "ffc": "off", "night_vision": "off", "focus": "off"}
+GO2RTC_STREAMS = ("porch", "Back yard")
+SIM_LOG = {"esp": [], "ipw": [], "go2rtc": []}
+
+def frame(label, n, w, h, colour):
+    try:
+        img = Image.new("RGB", (w, h), colour); d = ImageDraw.Draw(img)
+        d.rectangle([10 + (n * 9) % (w - 70), h // 2, 60 + (n * 9) % (w - 70), h // 2 + 40], fill=(255, 200, 40))
+        d.text((10, 10), "%s #%d" % (label, n), fill=(255, 255, 255))
+        b = io.BytesIO(); img.save(b, "JPEG", quality=70); return b.getvalue()
+    except NameError:  # no Pillow
+        f = jpeg(n); return f[:2] + b"\xff\xfe" + struct.pack(">H", len(label) + 2) + label.encode() + f[2:]
+
+class Small(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def send(self, b, ctype="application/json", code=200):
+        self.send_response(code); self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def missing(self): self.send(b"not found", "text/plain", 404)
+    def note(self, who):
+        SIM_LOG[who].append(self.path); print(who.upper(), "<-", self.path, flush=True)
+    def mjpeg(self, make, boundary):
+        self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace;boundary=" + boundary); self.end_headers()
+        n = 0
+        try:
+            while True:
+                f = make(n); n += 1
+                self.wfile.write(b"\r\n--%s\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % (boundary.encode(), len(f)) + f); self.wfile.flush()
+                time.sleep(0.2)
+        except OSError: return
+
+def esp_frame(n):
+    return frame("ESP32-CAM", n, *ESP_SIZES.get(ESP["framesize"], (320, 240)), (20, 90, 40))
+
+class Esp32Web(Small):
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/sim/state": return self.send(json.dumps(dict(ESP, log=SIM_LOG["esp"])).encode())
+        if u.path == "/status": return self.send(json.dumps(dict(ESP, pixformat=4)).encode())
+        if u.path == "/capture": return self.send(esp_frame(int(time.time())), "image/jpeg")
+        if u.path != "/control" or "var" not in q or "val" not in q: return self.missing()
+        self.note("esp")
+        if q["var"] not in ESP or (q["var"] == "framesize" and int(q["val"]) not in ESP_SIZES): return self.send(b"", "text/plain", 500)
+        ESP[q["var"]] = int(q["val"]); self.send(b"", "text/plain")
+
+class Esp32Stream(Small):
+    def do_GET(self):
+        if self.path != "/stream": return self.missing()
+        self.mjpeg(esp_frame, "123456789000000000000987654321")
+
+# ---- "IP Webcam" Android app (endpoints as used by the pydroid-ipcam client library)
+def ipw_frame(n):
+    return frame("IP Webcam" + "".join(" " + k for k, v in IPW.items() if v == "on"), n, 320, 240, (90, 30, 30))
+
+class IpWebcam(Small):
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/sim/state": return self.send(json.dumps(dict(IPW, log=SIM_LOG["ipw"])).encode())
+        if u.path == "/status.json": return self.send(json.dumps({"curvals": IPW, "avail": {k: ["on", "off"] for k in IPW}}).encode())
+        if u.path == "/shot.jpg": return self.send(ipw_frame(int(time.time())), "image/jpeg")
+        if u.path == "/video": return self.mjpeg(ipw_frame, "Ba4oTvQMY8ew04N8dcnM")
+        key = u.path[len("/settings/"):] if u.path.startswith("/settings/") else None
+        if u.path in ("/enabletorch", "/disabletorch"): IPW["torch"] = "on" if u.path == "/enabletorch" else "off"
+        elif u.path in ("/focus", "/nofocus"): IPW["focus"] = "on" if u.path == "/focus" else "off"
+        elif key in ("ffc", "night_vision") and q.get("set") in ("on", "off"): IPW[key] = q["set"]
+        else: return self.missing()
+        self.note("ipw"); self.send(b"<result>Ok</result>", "text/xml")
+
+# ---- go2rtc server: GET /api/streams, GET /api/frame.jpeg?src=NAME (website/public/api/openapi.yaml)
+class Go2Rtc(Small):
+    def do_GET(self):
+        u = urlparse(self.path); q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        if u.path == "/sim/state": return self.send(json.dumps({"log": SIM_LOG["go2rtc"]}).encode())
+        if u.path == "/api/streams": return self.send(json.dumps({n: {"producers": [{"url": "rtsp://sim/" + str(i)}], "consumers": []} for i, n in enumerate(GO2RTC_STREAMS)}).encode())
+        src = q.get("src")
+        if u.path != "/api/frame.jpeg" or src not in GO2RTC_STREAMS: return self.missing()
+        self.note("go2rtc")
+        self.send(frame("go2rtc " + src, int(time.time()), 320, 180, (30, 30, 110) if src == "porch" else (100, 80, 20)), "image/jpeg")
+
+for port, handler in ((8090, Esp32Web), (8091, Esp32Stream), (8092, IpWebcam), (1984, Go2Rtc)):
+    try:
+        threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever, daemon=True).start()
+    except OSError as e:
+        print("sim on", port, "disabled:", e, flush=True)
 print("cam sims ready", flush=True)
 while True: time.sleep(3600)

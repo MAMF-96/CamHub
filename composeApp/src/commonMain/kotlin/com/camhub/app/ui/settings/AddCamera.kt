@@ -69,6 +69,7 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.CAMERA -> "كاميرات Wi-Fi تدعم ONVIF أو RTSP أو MJPEG أو اللقطات"
     IntegrationKind.V720 -> "كاميرات A9 / Naxclow الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.PV_NOVATEK -> "كاميرات LawMate PV (تطبيق PV Cam Viewer، مثل كوب القهوة PV-CC10W) عبر شبكة Wi-Fi الخاصة بها"
+    IntegrationKind.GO2RTC -> "كل كاميرات خادم go2rtc أو Frigate دفعة واحدة"
 }
 
 /** "Add camera": pick a camera kind, then fill in its form. */
@@ -189,6 +190,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
                             IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
                                 else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view (Android only), record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
+                            IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554 (أندرويد)، ولقطات على iOS. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
+                                else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554 (Android), snapshots on iOS. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -201,14 +204,14 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), isError = portNumber == null,
                             supportingText = if (portNumber == null) ({ Text("1–65535") }) else null)
                     }
-                    if (k == IntegrationKind.CAMERA) {
+                    if (k == IntegrationKind.CAMERA || k == IntegrationKind.GO2RTC) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(user, { user = it }, label = { Text(if (arabic) "المستخدم" else "Username") }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(pass, { pass = it }, label = { Text(if (arabic) "كلمة المرور" else "Password") }, singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.weight(1f))
                         }
-                        CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     }
+                    if (k == IntegrationKind.CAMERA) CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     if (k == IntegrationKind.V720) V720Fields(arabic, v720Id, { v720Id = it }, pass) { pass = it }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

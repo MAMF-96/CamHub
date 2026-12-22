@@ -10,6 +10,7 @@ import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -109,6 +110,13 @@ suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000
         val bytes = r.readRawBytes()
         if (!isJpeg(bytes) && r.headers[HttpHeaders.ContentType]?.startsWith("image/") != true) throw CameraHttpException("Not an image")
         bytes
+    }
+
+/** GET of a small text / JSON answer; same credential rules as [fetchSnapshot]. */
+internal suspend fun fetchText(http: HttpClient, url: String, credentialHost: String?, timeoutMs: Long = 4_000): String =
+    authenticatedGet(http, url, credentialHost, { timeout { requestTimeoutMillis = timeoutMs; connectTimeoutMillis = timeoutMs } }) { r ->
+        if (!r.status.isSuccess()) statusError(r.status)
+        r.bodyAsText()
     }
 
 /**

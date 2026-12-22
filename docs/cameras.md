@@ -7,10 +7,18 @@ Add cameras with **Add camera** (or accept a discovered one on the Cameras tab).
 | IP camera (`CAMERA`) | ONVIF, RTSP, MJPEG and snapshot (JPEG) Wi-Fi cameras | 80 |
 | V720 camera (AP) (`V720`) | Naxclow V720 and A9 mini cameras in hotspot mode, experimental | 6123 (host 192.168.169.1) |
 | PV camera (LawMate) (`PV_NOVATEK`) | LawMate PV-series cameras (PV-CC10W coffee cup) | 80 (host 192.168.1.254) |
+| go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554 (Android), JPEG stills | 1984 |
 
 ## IP, ONVIF and MJPEG
 
 Enter the camera's host and the stream or snapshot URL. For ONVIF cameras use the camera's address and the ONVIF user. If no picture appears, try the manufacturer's MJPEG or snapshot URL first; it is the most compatible.
+
+Two IP cameras get their own controls under the picture:
+
+| Camera | Add as | Controls |
+|---|---|---|
+| ESP32-CAM (Espressif `CameraWebServer`) | IP camera, port 80; the stream on the next port (81) is found by itself | LED light, resolution, JPEG quality, brightness, mirror, upside down |
+| "IP Webcam" Android app | IP camera, port 8080 | Torch, front camera, night vision, focus |
 
 ## V720 (AP mode)
 
