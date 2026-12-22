@@ -3,6 +3,7 @@ package com.camhub.app
 import android.Manifest
 import android.content.Intent
 import android.os.Build
+import android.os.SystemClock
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -41,7 +42,13 @@ class DeviceSmokeTest {
     }
 
     private fun find(sel: BySelector, what: String, timeoutMs: Long = 20_000): UiObject2 {
-        val o = device.wait(Until.findObject(sel), timeoutMs)
+        val end = SystemClock.uptimeMillis() + timeoutMs
+        var o: UiObject2?
+        do {
+            o = device.wait(Until.findObject(sel), minOf(timeoutMs, 3_000))
+            // The test's own copy of the screen can be out of date after everything changed at once (new language).
+            if (o == null && Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+        } while (o == null && SystemClock.uptimeMillis() < end)
         if (o == null) screenshot("missing")
         return assertNotNull(o, "not on screen: $what")
     }
