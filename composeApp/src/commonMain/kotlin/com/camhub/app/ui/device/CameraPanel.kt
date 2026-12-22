@@ -74,6 +74,7 @@ import com.camhub.app.ui.camera.PtzControls
 import com.camhub.app.ui.camera.PvSdCardDialog
 import com.camhub.app.ui.camera.RecordingBadge
 import com.camhub.app.ui.camera.V720Controls
+import com.camhub.app.ui.camera.V720DayNight
 import com.camhub.app.ui.camera.captureScope
 import com.camhub.app.ui.camera.formatBytesShort
 import com.camhub.app.ui.camera.issueText
@@ -283,6 +284,7 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
             )
         }
     }
+    if (v720) V720DayNight(d, vm, arabic)
     // The buttons further down answer up here: scroll to it, or it would go unseen.
     val noticePlace = remember { BringIntoViewRequester() }
     LaunchedEffect(notice) { if (notice != null) { withFrameNanos { }; noticePlace.bringIntoView() } }

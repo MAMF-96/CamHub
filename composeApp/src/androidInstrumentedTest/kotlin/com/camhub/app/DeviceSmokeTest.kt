@@ -167,7 +167,9 @@ class DeviceSmokeTest {
         tap { text("Pocket") }
         text("Fullscreen")
         screenshot("v720_camera")
-        tap { scrollTo(By.text("Night IR"), "Night IR") }
+        tap { text("Night IR") }
+        tap { text("Day (color)") }
+        scrollTo(By.text("Flip image"), "Flip image")
         Thread.sleep(1_500)
         screenshot("v720_controls")
         tap { find(By.desc("Back"), "Back") }

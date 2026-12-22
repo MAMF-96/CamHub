@@ -200,7 +200,6 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
             // ---------------------------------------------------------------- Image
             Group(if (arabic) "الصورة" else "Image") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Chip(if (arabic) "رؤية ليلية (IR)" else "Night IR", d.irLedOn == true, ready) { vm.send(DeviceCommand(d.id, cameraAction = if (d.irLedOn == true) CameraAction.IR_OFF else CameraAction.IR_ON)) }
                     Chip(if (arabic) "قلب الصورة" else "Flip image", d.imageFlipped == true, ready) { vm.send(DeviceCommand(d.id, cameraAction = if (d.imageFlipped == true) CameraAction.FLIP_OFF else CameraAction.FLIP_ON)) }
                     Chip(if (arabic) "ضوء الحالة" else "Status LED", info.flag("instLed") == true, ready) { cmd(V720Commands.statusLed(info.flag("instLed") != true)) }
                     Chip(if (arabic) "ضوء إضاءة" else "Fill light", info.flag("ledEI") == true, ready) { cmd(V720Commands.fillLight(info.flag("ledEI") != true)) }
@@ -339,6 +338,19 @@ private fun Group(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
         content()
+    }
+}
+
+/**
+ * Color or infrared picture. Two buttons, not a switch: a switch that is wrong about the camera's state sends the opposite of
+ * what is wanted; these always send what they say.
+ */
+@Composable
+fun V720DayNight(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean) {
+    fun set(a: CameraAction) = vm.send(DeviceCommand(d.id, cameraAction = a))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Chip(if (arabic) "نهاري (ألوان)" else "Day (color)", d.irLedOn == false, d.isOnline) { set(CameraAction.IR_OFF) }
+        Chip(if (arabic) "ليلي (IR)" else "Night IR", d.irLedOn == true, d.isOnline) { set(CameraAction.IR_ON) }
     }
 }
 

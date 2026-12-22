@@ -457,6 +457,9 @@ class V720Integration(
                     batteryPercent = probe?.battery, model = listOfNotNull(probe?.model, probe?.name).joinToString(" · ").ifEmpty { null },
                 )
 
+                /** IR and flip are also set by [send]; a camera message that does not mention them must not undo that. */
+                fun latest() = _devices.value.firstOrNull()?.let { device.copy(irLedOn = it.irLedOn ?: device.irLedOn, imageFlipped = it.imageFlipped ?: device.imageFlipped) } ?: device
+
                 fun handleJson(j: JsonObject) {
                     if (j.int("code") == V720.CODE_AP_CONNECT) {
                         j.str("target")?.takeIf { configured == null && s.target == V720.DEFAULT_TARGET && it.isNotBlank() }?.let { s.target = it }
@@ -468,7 +471,7 @@ class V720Integration(
                         _info.update { it.with(V720CameraState.fieldsOf(content)) }
                         // Battery replies (223) carry the level like base info does.
                         if (content.int("code") != V720.CODE_BASE_INFO) content.int("devPower")?.let { b ->
-                            device = device.copy(batteryPercent = b); _devices.value = listOf(device)
+                            device = latest().copy(batteryPercent = b); _devices.value = listOf(device)
                         }
                     }
                     if (j.int("code") == V720.CODE_AP_COMMAND && content.int("code") == V720.CODE_SDCARD_STATUS) {
@@ -477,7 +480,7 @@ class V720Integration(
                     if (j.int("code") == V720.CODE_AP_COMMAND && content.int("code") == V720.CODE_BASE_INFO) {
                         val info = V720BaseInfo.parse(content)
                         _sd.update { it.copy(present = info.sdCard ?: it.present, recording = info.sdRecording ?: it.recording) }
-                        device = device.copy(
+                        device = latest().copy(
                             irLedOn = info.irLed ?: device.irLedOn, batteryPercent = info.battery ?: device.batteryPercent,
                             imageFlipped = info.mirrorFlip?.let { it != 0 } ?: device.imageFlipped, firmwareVersion = info.version ?: device.firmwareVersion,
                             streamUrl = "v720://${config.host}:${config.port}/${s.target}",

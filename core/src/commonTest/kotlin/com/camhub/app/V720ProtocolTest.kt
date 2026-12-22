@@ -252,6 +252,10 @@ class V720ProtocolTest {
                     do { ir = toCam.receive() } while ((ir.json()?.get("content") as? JsonObject)?.get("code")?.jsonPrimitive?.int != 202)
                     assertEquals("""{"code":502,"content":{"IrLed":1,"code":202,"devTarget":"22000A000001"}}""", ir.payload.decodeToString())
                     assertEquals(true, integration.devices.value.single().irLedOn)
+                    // A battery message says nothing about IR: it must not switch the button back to "off".
+                    stream.command(V720Commands.battery())
+                    integration.devices.first { it.single().batteryPercent == 42 }
+                    assertEquals(true, integration.devices.value.single().irLedOn)
                 }
             }
         } finally {
@@ -277,6 +281,7 @@ class V720ProtocolTest {
                 kotlinx.coroutines.delay(50)
             }
         }
+        var ir = 0
         while (true) {
             val r = fromApp.readAvailable(buf, 0, buf.size)
             if (r < 0) break
@@ -290,7 +295,9 @@ class V720ProtocolTest {
                     j?.get("code")?.jsonPrimitive?.int == 501 -> json("""{ "code":501, "target":"22000A000001","status":200}""")
                     j?.get("code")?.jsonPrimitive?.int in 400..408 -> fakeSd(j!!, ::send)
                     j?.get("code")?.jsonPrimitive?.int == 502 -> when ((j["content"] as JsonObject)["code"]!!.jsonPrimitive.int) {
-                        4 -> json("""{"code":502 , "target": "22000A000001", "content": { "code": 4, "IrLed": 0, "devPower": 88, "mirrorFlip": 0 , "version": "202212011602", "sdDevStatus": 1 } }""")
+                        4 -> json("""{"code":502 , "target": "22000A000001", "content": { "code": 4, "IrLed": $ir, "devPower": 88, "mirrorFlip": 0 , "version": "202212011602", "sdDevStatus": 1 } }""")
+                        202 -> ir = (j["content"] as JsonObject)["IrLed"]!!.jsonPrimitive.int
+                        223 -> json("""{"code":502,"target":"22000A000001","content":{"code":223,"devPower":42}}""")
                         218 -> json("""{"code":502 ,"target": "22000A000001", "content": { "code": 218 , "sdDevStatus":1}}""")
                         3 -> { live = true; send(V720Packet(10, byteArrayOf(120, 0, 16, -1, 0, 64), forwardId = ByteArray(8))) }
                         0 -> live = false
