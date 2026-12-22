@@ -155,6 +155,21 @@ fun multipartBoundary(contentType: String?): String? =
 
 fun isJpeg(bytes: ByteArray): Boolean = bytes.size > 3 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xD8.toByte()
 
+/** Width from a JPEG's frame header, or null when there is none. */
+fun jpegWidth(b: ByteArray): Int? {
+    if (!isJpeg(b)) return null
+    fun byte(i: Int) = b[i].toInt() and 0xFF
+    var i = 2
+    while (i + 8 < b.size && byte(i) == 0xFF) {
+        val marker = byte(i + 1)
+        if (marker == 0xFF) { i++; continue }
+        // SOF0..SOF15 except the table markers sharing that range.
+        if (marker in 0xC0..0xCF && marker != 0xC4 && marker != 0xC8 && marker != 0xCC) return byte(i + 7) * 256 + byte(i + 8)
+        i += 2 + byte(i + 2) * 256 + byte(i + 3)
+    }
+    return null
+}
+
 /** A URL with its `user:pass@` userinfo split off, so HTTP clients can send Basic auth instead. */
 data class CredentialedUrl(val url: String, val username: String?, val password: String?)
 

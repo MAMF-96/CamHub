@@ -20,8 +20,13 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Instant
 import com.camhub.app.platform.secureRandomBytes
@@ -122,7 +127,11 @@ class CameraIntegration(
     private val deviceId = config.deviceId("camera")
     private val base = "http://${config.host}${if (config.port == 80) "" else ":${config.port}"}"
 
-    private fun drop() {
+    private var extrasJob: Job? = null
+
+    private suspend fun drop() {
+        extrasJob?.cancelAndJoin()
+        extrasJob = null
         endpoints?.ptz?.let { PtzCameras.unregister(deviceId, it) }
         endpoints = null
     }
@@ -141,12 +150,20 @@ class CameraIntegration(
         // stop() may have run on another thread while we were registering.
         if (!currentCoroutineContext().isActive) { drop(); throw CancellationException() }
         if (!alive(ep)) { drop(); error("Camera not answering") }
+        if (extrasJob.let { it == null || it.isCancelled }) extrasJob = detectExtras()
         return listOf(
             SmartDevice(
                 id = deviceId, name = config.name, nameAr = config.name, room = RoomId.OTHER, isOnline = true, ipAddress = config.host,
                 streamUrl = ep.streamUrl, snapshotUrl = ep.snapshotUrl, streamKind = ep.streamKind, hasAudio = ep.hasAudio,
             ),
         )
+    }
+
+    /** In the background, as a child of the poll loop: it never delays or fails the camera, and ends with it. */
+    private suspend fun detectExtras(): Job = CoroutineScope(currentCoroutineContext()).launch {
+        val extras = detectCameraExtras(http, withCredentials(base, config.username, config.password), config.host) ?: return@launch
+        CameraExtras.register(deviceId, extras)
+        try { awaitCancellation() } finally { CameraExtras.unregister(deviceId, extras) }
     }
 
     override suspend fun send(device: SmartDevice, command: DeviceCommand): Result<Unit> =
@@ -175,6 +192,13 @@ class CameraIntegration(
     private suspend fun firstMjpeg(candidates: List<String>): String? =
         candidates.map(::http).firstOrNull { looksLikeMjpeg(http, it, credentialHost = config.host) }
 
+    /** ESP32-CAM serves `/stream` one port above its web page; only asked when the web port has no MJPEG. */
+    private suspend fun nextPortStream(): String? {
+        if (config.port >= 65535) return null
+        val url = http("http://${config.host}:${config.port + 1}/stream")
+        return url.takeIf { looksLikeMjpeg(http, it, 2_000, config.host) }
+    }
+
     private suspend fun onvif(): CameraEndpoints =
         OnvifClient(http, base + "/" + config.onvifPath.trim().trimStart('/'), config.username, config.password).resolve()
 
@@ -188,7 +212,7 @@ class CameraIntegration(
                 explicitSnapshot()?.let { o.copy(snapshotUrl = http(it)) } ?: o
             }
             CameraProtocol.MJPEG -> {
-                val stream = explicitStream()?.let(::http) ?: firstMjpeg(CameraPaths.mjpeg) ?: error("No MJPEG stream found — set the stream path")
+                val stream = explicitStream()?.let(::http) ?: firstMjpeg(CameraPaths.mjpeg) ?: nextPortStream() ?: error("No MJPEG stream found — set the stream path")
                 CameraEndpoints(stream, CameraStreamKind.MJPEG, firstSnapshot(snapshotCandidates), hasAudio = false)
             }
             CameraProtocol.SNAPSHOT -> {
@@ -215,7 +239,8 @@ class CameraIntegration(
         // MJPEG plays on Android and iOS, so it wins over RTSP when both exist.
         val mjpeg = when {
             explicit != null && !explicit.startsWith("rtsp://") -> http(explicit).takeIf { looksLikeMjpeg(http, it, credentialHost = config.host) }
-            explicit == null -> firstMjpeg(CameraPaths.mjpeg)
+            // A camera with an ONVIF stream already answers: no extra probe for it.
+            explicit == null -> firstMjpeg(CameraPaths.mjpeg) ?: if (o?.streamUrl == null) nextPortStream() else null
             else -> null
         }
         val snap = explicitSnapshot()?.let(::http) ?: o?.snapshotUrl ?: firstSnapshot(snapshotCandidates)
