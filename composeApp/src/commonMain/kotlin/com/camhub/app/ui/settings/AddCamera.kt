@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,9 +108,10 @@ private fun KindBadge() = IconTile(Lucide.Video, MaterialTheme.colorScheme.prima
 
 /** One added camera with its live health: tap to edit, switch to pause, bin to remove (asks first). */
 @Composable
-internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubViewModel) {
+internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubViewModel, onDialog: (open: Boolean) -> Unit = {}) {
     var editing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    LaunchedEffect(editing, removing) { onDialog(editing || removing) }
     val name = st.config.name
     if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
     if (removing) AlertDialog(

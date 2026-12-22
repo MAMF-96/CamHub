@@ -184,8 +184,10 @@ private fun CamerasHome(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean,
 private fun LiveGrid(vm: CamHubViewModel, arabic: Boolean, cameras: List<SmartDevice>, focusedId: String?, pad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val columns by vm.cameraColumns.collectAsState()
     val found by vm.foundCameras.collectAsState()
-    // Added cameras that have not answered yet have no picture to show: list them with what went wrong.
-    val silent = vm.integrations.collectAsState().value.filter { it.config.enabled && it.deviceCount == 0 }
+    // Added cameras without a picture (paused, or not answering yet): list them with what is wrong. A row with an
+    // open dialog stays even if its camera answers meanwhile, so nothing typed is lost.
+    var dialogOn by remember { mutableStateOf<String?>(null) }
+    val silent = vm.integrations.collectAsState().value.filter { it.deviceCount == 0 || it.config.id == dialogOn }
     val state = rememberLazyGridState()
     val visibleIds by remember(state) { derivedStateOf { state.layoutInfo.visibleItemsInfo.map { it.key as? String ?: "" } } }
     val live = remember(cameras, visibleIds, focusedId) { planLiveTiles(cameras, visibleIds, focusedId) }
@@ -200,7 +202,9 @@ private fun LiveGrid(vm: CamHubViewModel, arabic: Boolean, cameras: List<SmartDe
     ) {
         if (found.isNotEmpty()) item(key = "found", span = { GridItemSpan(maxLineSpan) }) { NewCamerasCard(vm, arabic) }
         if (cameras.isEmpty() && silent.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyCameras(arabic) }
-        items(silent, key = { "silent:" + it.config.id }, span = { GridItemSpan(maxLineSpan) }) { IntegrationRow(it, arabic, vm) }
+        items(silent, key = { "silent:" + it.config.id }, span = { GridItemSpan(maxLineSpan) }) { st ->
+            IntegrationRow(st, arabic, vm, onDialog = { open -> if (open) dialogOn = st.config.id else if (dialogOn == st.config.id) dialogOn = null })
+        }
         items(cameras, key = { it.id }) { d ->
             CameraTile(d, live = d.id in live, selected = d.id == focusedId, arabic = arabic, vm = vm, onClick = { vm.selectDevice(d.id) })
         }
