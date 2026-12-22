@@ -50,6 +50,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
+            sh tools/emulator-wifi.sh
             adb logcat -c
             ./gradlew :composeApp:connectedDebugAndroidTest || { adb logcat -d -b crash,main > logcat.txt; exit 1; }
       - uses: actions/upload-artifact@v4
