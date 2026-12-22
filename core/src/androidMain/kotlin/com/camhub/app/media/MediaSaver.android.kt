@@ -34,7 +34,15 @@ actual object MediaSaver {
 
     private val ctx get() = AndroidAppContext.context
 
-    actual fun newTempFile(): TempMediaFile = AndroidTempFile(File.createTempFile("camhub-rec", ".movi", if (AndroidAppContext.isInitialized) ctx.cacheDir else null))
+    /** Recordings cut off when the process died: hundreds of MB that nothing else would remove. */
+    private val sweepTemp by lazy { ctx.cacheDir.listFiles { f -> f.name.startsWith("camhub-rec") }?.forEach { it.delete() } }
+
+    actual fun newTempFile(): TempMediaFile {
+        if (AndroidAppContext.isInitialized) sweepTemp
+        return AndroidTempFile(File.createTempFile("camhub-rec", ".movi", if (AndroidAppContext.isInitialized) ctx.cacheDir else null))
+    }
+
+    actual fun keptFile(name: String): TempMediaFile = AndroidTempFile(File(ctx.filesDir, name))
 
     actual suspend fun savePhoto(fileName: String, jpeg: ByteArray): SavedMedia =
         save(fileName, "image/jpeg", Environment.DIRECTORY_PICTURES) { it.write(jpeg) }
@@ -117,6 +125,7 @@ private class AndroidTempFile(private val file: File) : TempMediaFile {
     private val raf = RandomAccessFile(file, "rw")
     override val size: Long get() = raf.length()
     override fun append(b: ByteArray, off: Int, len: Int) { raf.seek(raf.length()); raf.write(b, off, len) }
+    override fun truncate(size: Long) = raf.setLength(size)
     override fun readAll(block: (ByteArray, Int) -> Unit) {
         val buf = ByteArray(256 * 1024)
         raf.seek(0)

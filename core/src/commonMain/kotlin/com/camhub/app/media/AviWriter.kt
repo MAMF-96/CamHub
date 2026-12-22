@@ -6,6 +6,8 @@ import kotlin.math.roundToLong
 interface AppendStore {
     val size: Long
     fun append(b: ByteArray, off: Int = 0, len: Int = b.size)
+    /** Drops everything after the first [size] bytes. */
+    fun truncate(size: Long)
     /** Calls [block] with the stored bytes, in order, a chunk at a time (`block(buffer, count)`). */
     fun readAll(block: (ByteArray, Int) -> Unit)
 }
@@ -20,6 +22,7 @@ class MemoryAppendStore(initial: Int = 64 * 1024) : AppendStore {
         b.copyInto(buf, this.len, off, off + len)
         this.len += len
     }
+    override fun truncate(size: Long) { len = size.toInt() }
     override fun readAll(block: (ByteArray, Int) -> Unit) { if (len > 0) block(buf, len) }
 }
 
@@ -91,11 +94,52 @@ class AviMjpegWriter(
         movi.append(h)
         movi.append(data)
         if (data.size % 2 == 1) movi.append(PAD)
+        index(id, offset, data.size)
+    }
+
+    private fun index(id: Int, offset: Long, size: Int) {
         if (idxCount == idxIds.size) {
             idxIds = idxIds.copyOf(idxCount * 2); idxOffsets = idxOffsets.copyOf(idxCount * 2); idxSizes = idxSizes.copyOf(idxCount * 2)
         }
-        idxIds[idxCount] = id; idxOffsets[idxCount] = offset; idxSizes[idxCount] = data.size
+        idxIds[idxCount] = id; idxOffsets[idxCount] = offset; idxSizes[idxCount] = size
         idxCount++
+    }
+
+    /**
+     * Continues a video-only [movi] an earlier writer left behind (the app was closed), as if its frames had come every
+     * [frameMs]. A frame that was only half written is dropped.
+     */
+    fun resume(frameMs: Long) {
+        if (movi.size == 0L) return
+        val header = ByteArray(8)
+        var got = 0          // header bytes read of the current chunk
+        var left = 0L        // data + padding still to skip
+        var size = 0
+        var pos = 0L
+        var good = 0L        // end of the last whole chunk
+        var first = ByteArray(0); var firstLen = 0
+        movi.readAll { b, n ->
+            var i = 0
+            while (i < n) {
+                if (got < 8) {
+                    header[got++] = b[i++]; pos++
+                    if (got == 8) {
+                        size = (0..3).sumOf { (header[4 + it].toInt() and 0xFF) shl (8 * it) }
+                        left = size + (size and 1).toLong()
+                        if (videoFrames == 0) first = ByteArray(size.coerceIn(0, 1 shl 20))
+                    }
+                    continue
+                }
+                val take = minOf(left, (n - i).toLong()).toInt()
+                if (videoFrames == 0) { val c = minOf(take, first.size - firstLen); b.copyInto(first, firstLen, i, i + c); firstLen += c }
+                i += take; pos += take; left -= take
+                if (left == 0L) { index(VIDEO_ID, good + 4, size); videoFrames++; videoBytes += size; maxVideoChunk = maxOf(maxVideoChunk, size); good = pos; got = 0 }
+            }
+        }
+        if (good != movi.size) movi.truncate(good)
+        if (videoFrames == 0) return
+        jpegSize(first)?.let { (w, h) -> width = w; height = h }
+        firstFrameMs = 0; lastFrameMs = (videoFrames - 1) * frameMs
     }
 
     /** Writes the complete AVI file to [out] (`out(buffer, offset, length)`). */

@@ -18,6 +18,8 @@ expect object MediaSaver {
     /** True where [open] can hand a saved file to the system viewer/player. */
     val canOpen: Boolean
     fun newTempFile(): TempMediaFile
+    /** A scratch file that is still there, with its bytes, after the app was closed; the same [name] opens it again. */
+    fun keptFile(name: String): TempMediaFile
     suspend fun savePhoto(fileName: String, jpeg: ByteArray): SavedMedia
     /** Saves a video under the platform's movies folder; [write] streams the file's bytes into the given sink. */
     suspend fun saveVideo(fileName: String, mime: String, write: ((ByteArray, Int, Int) -> Unit) -> Unit): SavedMedia
@@ -25,6 +27,11 @@ expect object MediaSaver {
 }
 
 const val AVI_MIME = "video/x-msvideo"
+
+suspend fun MediaSaver.saveAvi(fileName: String, writer: AviMjpegWriter): SavedMedia {
+    if (writer.videoFrames == 0) error("No frames were recorded")
+    return saveVideo(fileName, AVI_MIME) { sink -> writer.finish(sink) }
+}
 
 suspend fun MediaSaver.saveVideoBytes(fileName: String, bytes: ByteArray): SavedMedia =
     saveVideo(fileName, AVI_MIME) { sink -> sink(bytes, 0, bytes.size) }

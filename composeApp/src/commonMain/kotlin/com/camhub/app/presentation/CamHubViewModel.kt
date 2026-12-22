@@ -1,5 +1,7 @@
 package com.camhub.app.presentation
 
+import com.camhub.app.guard.GuardSettings
+import com.camhub.app.guard.CameraWatch
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.camhub.app.di.AppContainer
@@ -109,6 +111,18 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
             _addingCamera.value = null
         }
     }
+
+    // ---- automatic recording --------------------------------------------------------------
+    val guardSettings = c.guardStore.settings
+    val guardStatus = c.guard.status
+    /** Date and time go on photos and videos. */
+    val stampCaptures: Boolean get() = guardSettings.value.stamp
+    fun updateGuard(f: (GuardSettings) -> GuardSettings) = c.guardStore.update(f)
+    fun updateWatch(id: String, f: (CameraWatch) -> CameraWatch) {
+        c.guardStore.updateCamera(id, f)
+        if (guardSettings.value.cameras[id]?.active == true) c.systemNotifier.requestPermission()
+    }
+    suspend fun finishTimelapse(id: String) = c.guard.finishTimelapse(id)
 
     // ---- added cameras --------------------------------------------------------------------
     fun addIntegration(cfg: IntegrationConfig) = viewModelScope.launch {

@@ -32,7 +32,7 @@ private class FakePrefs : PreferencesStorage {
 
 private class FakeNotifier : SystemNotifier {
     val sent = mutableListOf<Pair<String, String>>()
-    override fun notify(title: String, body: String) { sent += title to body }
+    override fun notify(title: String, body: String, tag: String, image: ByteArray?) { sent += title to body }
     override fun requestPermission() = Unit
 }
 

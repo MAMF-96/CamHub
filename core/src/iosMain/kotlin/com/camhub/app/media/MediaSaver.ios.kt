@@ -8,6 +8,7 @@ import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSDocumentDirectory
 import platform.Foundation.NSFileManager
+import platform.Foundation.NSHomeDirectory
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUserDomainMask
 import platform.posix.FILE
@@ -15,10 +16,12 @@ import platform.posix.SEEK_END
 import platform.posix.SEEK_SET
 import platform.posix.fclose
 import platform.posix.fflush
+import platform.posix.fileno
 import platform.posix.fopen
 import platform.posix.fread
 import platform.posix.fseek
 import platform.posix.ftell
+import platform.posix.ftruncate
 import platform.posix.fwrite
 import platform.posix.remove
 import kotlinx.cinterop.CPointer
@@ -44,6 +47,12 @@ actual object MediaSaver {
     }
 
     actual fun newTempFile(): TempMediaFile = PosixTempFile("${NSTemporaryDirectory().trimEnd('/')}/camhub-rec-${kotlin.random.Random.nextLong().toULong()}.movi")
+
+    actual fun keptFile(name: String): TempMediaFile {
+        val dir = NSHomeDirectory() + "/Library/Application Support"
+        NSFileManager.defaultManager.createDirectoryAtPath(dir, withIntermediateDirectories = true, attributes = null, error = null)
+        return PosixTempFile("$dir/$name", keep = true)
+    }
 
     actual suspend fun savePhoto(fileName: String, jpeg: ByteArray): SavedMedia = withContext(Dispatchers.IO) {
         val p = unique(dir("Photos"), fileName)
@@ -71,9 +80,9 @@ actual object MediaSaver {
 }
 
 @OptIn(ExperimentalForeignApi::class)
-private class PosixTempFile(private val path: String) : TempMediaFile {
-    private val f: CPointer<FILE> = fopen(path, "w+b") ?: error("Cannot create $path")
-    private var len = 0L
+private class PosixTempFile(private val path: String, keep: Boolean = false) : TempMediaFile {
+    private val f: CPointer<FILE> = (if (keep) fopen(path, "r+b") else null) ?: fopen(path, "w+b") ?: error("Cannot create $path")
+    private var len = run { fseek(f, 0, SEEK_END); ftell(f) }
     override val size: Long get() = len
     override fun append(b: ByteArray, off: Int, len: Int) {
         if (len <= 0) return
@@ -82,6 +91,7 @@ private class PosixTempFile(private val path: String) : TempMediaFile {
         if (written != len.toLong()) error("Write failed (disk full?)")
         this.len += len
     }
+    override fun truncate(size: Long) { fflush(f); ftruncate(fileno(f), size); len = size }
     override fun readAll(block: (ByteArray, Int) -> Unit) {
         fflush(f)
         fseek(f, 0, SEEK_SET)

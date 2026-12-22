@@ -282,7 +282,7 @@ private fun BoxScope.LiveLayer(d: SmartDevice, arabic: Boolean, vm: CamHubViewMo
     Row(Modifier.align(Alignment.BottomEnd).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         TileButton(Lucide.Camera, photoWord, enabled = feed.latestJpeg != null) {
             scope.launch {
-                val n = runCatching { savePhoto(feed, name) }.toNotice(arabic, photoWord)
+                val n = runCatching { savePhoto(feed, name, vm.stampCaptures) }.toNotice(arabic, photoWord)
                 vm.notify(n.text, n.isError)
             }
         }
@@ -294,7 +294,7 @@ private fun BoxScope.LiveLayer(d: SmartDevice, arabic: Boolean, vm: CamHubViewMo
             if (recorder.recording) scope.launch {
                 val r = captureScope.async { recorder.stop() }.await()
                 vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure)
-            } else recorder.start(feed, name) { r -> vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure) }
+            } else recorder.start(feed, name, vm.stampCaptures) { r -> vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure) }
         }
     }
 }

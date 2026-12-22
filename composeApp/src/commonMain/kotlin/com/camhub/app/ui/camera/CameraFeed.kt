@@ -1,5 +1,8 @@
 package com.camhub.app.ui.camera
 
+import com.camhub.app.integration.camera.feedMode
+import com.camhub.app.integration.camera.CameraFrames
+import com.camhub.app.integration.camera.CameraFrame
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -11,8 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
-import com.camhub.app.integration.camera.fetchSnapshot
-import com.camhub.app.integration.camera.mjpegFrames
 import com.camhub.app.integration.camera.v720.ALaw
 import com.camhub.app.integration.camera.v720.V720Stream
 import com.camhub.app.integration.camera.v720.V720Streams
@@ -20,7 +21,6 @@ import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.currentTimeMillis
 import com.camhub.app.ui.strings.LocalStrings
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -30,22 +30,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.buffer
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/**
- * How a [CameraFeed] reads this camera (same precedence as [CameraView]): V720, MJPEG, or SNAPSHOT polling; null when the
- * camera is offline or plays through the platform video player (RTSP/HLS).
- */
-fun SmartDevice.feedMode(): CameraStreamKind? = when {
-    !isOnline -> null
-    streamKind == CameraStreamKind.V720 -> CameraStreamKind.V720
-    streamUrl != null && streamKind == CameraStreamKind.MJPEG -> CameraStreamKind.MJPEG
-    streamUrl != null && (streamKind == CameraStreamKind.RTSP || streamKind == CameraStreamKind.HLS) -> null
-    snapshotUrl != null -> CameraStreamKind.SNAPSHOT
-    else -> null
-}
 
 /**
  * One live picture source for a camera, hoisted above the views that show it: the inline view and the fullscreen
@@ -104,17 +90,8 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
                     if (v720 == null) { feed.error = notConnected; return@coroutineScope }
                     v720.frames.collect { accept(it) }
                 }
-                CameraStreamKind.MJPEG -> while (isActive) {
-                    try {
-                        mjpegFrames(http, device.streamUrl!!, device.ipAddress).buffer(4, BufferOverflow.DROP_OLDEST).collect { accept(it) }
-                    } catch (e: CancellationException) { throw e } catch (e: Throwable) { feed.error = e.message ?: "Stream error" }
-                    delay(3_000) // reconnect
-                }
-                else -> while (isActive) {
-                    try {
-                        accept(fetchSnapshot(http, device.snapshotUrl!!, credentialHost = device.ipAddress))
-                    } catch (e: CancellationException) { throw e } catch (e: Throwable) { feed.error = e.message ?: "Snapshot error" }
-                    delay(1_000)
+                else -> CameraFrames.of(http, device, mode).collect { f ->
+                    when (f) { is CameraFrame.Picture -> accept(f.jpeg); is CameraFrame.Problem -> feed.error = f.message }
                 }
             }
         }

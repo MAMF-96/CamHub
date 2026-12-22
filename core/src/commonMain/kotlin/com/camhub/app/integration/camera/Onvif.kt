@@ -12,7 +12,11 @@ data class OnvifProfile(
     val height: Int?,
     val encoding: String?,
     val hasAudio: Boolean,
+    val hasPtz: Boolean = false,
 )
+
+/** A position saved on the camera (`tptz:GetPresets`). */
+data class OnvifPreset(val token: String, val name: String)
 
 /** One camera that answered a WS-Discovery probe. */
 data class OnvifProbeMatch(val xaddrs: List<String>, val name: String?, val hardware: String?) {
@@ -36,6 +40,7 @@ class OnvifFault(message: String, val notAuthorized: Boolean) : Exception(messag
 object Onvif {
     const val NS_DEVICE = "http://www.onvif.org/ver10/device/wsdl"
     const val NS_MEDIA = "http://www.onvif.org/ver10/media/wsdl"
+    const val NS_PTZ = "http://www.onvif.org/ver20/ptz/wsdl"
     const val WS_DISCOVERY_ADDRESS = "239.255.255.250"
     const val WS_DISCOVERY_PORT = 3702
 
@@ -43,7 +48,7 @@ object Onvif {
 
     fun envelope(body: String, security: String = ""): String =
         """<?xml version="1.0" encoding="UTF-8"?>""" +
-            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="$NS_DEVICE" xmlns:trt="$NS_MEDIA" xmlns:tt="http://www.onvif.org/ver10/schema">""" +
+            """<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="$NS_DEVICE" xmlns:trt="$NS_MEDIA" xmlns:tptz="$NS_PTZ" xmlns:tt="http://www.onvif.org/ver10/schema">""" +
             (if (security.isNotEmpty()) "<s:Header>$security</s:Header>" else "") +
             "<s:Body>$body</s:Body></s:Envelope>"
 
@@ -68,6 +73,26 @@ object Onvif {
     fun getSnapshotUri(profileToken: String) =
         "<trt:GetSnapshotUri><trt:ProfileToken>${xmlEscape(profileToken)}</trt:ProfileToken></trt:GetSnapshotUri>"
 
+    private fun ptz(op: String, profileToken: String, args: String = "") =
+        "<tptz:$op><tptz:ProfileToken>${xmlEscape(profileToken)}</tptz:ProfileToken>$args</tptz:$op>"
+
+    /**
+     * Speeds are -1..1; an axis left at 0 is omitted, so a camera without zoom isn't sent one. The timeout makes the camera
+     * stop by itself if our Stop never arrives (app killed, Wi-Fi gone).
+     */
+    fun continuousMove(profileToken: String, pan: Float, tilt: Float, zoom: Float): String {
+        fun v(f: Float) = if (f.isNaN()) 0f else f.coerceIn(-1f, 1f)
+        val (x, y, z) = Triple(v(pan), v(tilt), v(zoom))
+        val velocity = (if (x != 0f || y != 0f) """<tt:PanTilt x="$x" y="$y"/>""" else "") + (if (z != 0f) """<tt:Zoom x="$z"/>""" else "")
+        return ptz("ContinuousMove", profileToken, "<tptz:Velocity>$velocity</tptz:Velocity><tptz:Timeout>PT30S</tptz:Timeout>")
+    }
+
+    fun ptzStop(profileToken: String) = ptz("Stop", profileToken, "<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom>")
+    fun getPresets(profileToken: String) = ptz("GetPresets", profileToken)
+    fun gotoPreset(profileToken: String, preset: String) = ptz("GotoPreset", profileToken, "<tptz:PresetToken>${xmlEscape(preset)}</tptz:PresetToken>")
+    fun setPreset(profileToken: String, name: String) = ptz("SetPreset", profileToken, "<tptz:PresetName>${xmlEscape(name)}</tptz:PresetName>")
+    fun removePreset(profileToken: String, preset: String) = ptz("RemovePreset", profileToken, "<tptz:PresetToken>${xmlEscape(preset)}</tptz:PresetToken>")
+
     fun probeMessage(messageId: String) =
         """<?xml version="1.0" encoding="UTF-8"?>""" +
             """<e:Envelope xmlns:e="http://www.w3.org/2003/05/soap-envelope" xmlns:w="http://schemas.xmlsoap.org/ws/2004/08/addressing" """ +
@@ -91,6 +116,19 @@ object Onvif {
     fun parseMediaXAddr(xml: String): String? =
         elements(xml, "Media").firstNotNullOfOrNull { text(it.inner, "XAddr") }?.trim()
 
+    /** PTZ service address (`Capabilities/PTZ/XAddr`), absent on cameras that can't move. */
+    fun parsePtzXAddr(xml: String): String? =
+        elements(xml, "PTZ").firstNotNullOfOrNull { text(it.inner, "XAddr") }?.trim()?.ifEmpty { null }
+
+    /** `Preset` entries; unnamed ones (often self-closing) are shown by their token. */
+    fun parsePresets(xml: String): List<OnvifPreset> =
+        Regex("""<(?:[\w.-]+:)?Preset(?=[\s/>])([^>]*?)(?:/>|>([\s\S]*?)</(?:[\w.-]+:)?Preset\s*>)""").findAll(xml).mapNotNull { m ->
+            val token = attr(m.groupValues[1], "token") ?: return@mapNotNull null
+            OnvifPreset(token, text(m.groupValues[2], "Name")?.trim()?.ifEmpty { null } ?: token)
+        }.toList()
+
+    fun parsePresetToken(xml: String): String? = text(xml, "PresetToken")?.trim()?.ifEmpty { null }
+
     fun parseProfiles(xml: String): List<OnvifProfile> = elements(xml, "Profiles").mapNotNull { p ->
         val token = attr(p.attrs, "token") ?: return@mapNotNull null
         val video = elements(p.inner, "VideoEncoderConfiguration").firstOrNull()?.inner
@@ -101,6 +139,7 @@ object Onvif {
             height = video?.let { text(it, "Height")?.trim()?.toIntOrNull() },
             encoding = video?.let { text(it, "Encoding")?.trim() },
             hasAudio = hasElement(p.inner, "AudioEncoderConfiguration") || hasElement(p.inner, "AudioSourceConfiguration"),
+            hasPtz = hasElement(p.inner, "PTZConfiguration"),
         )
     }
 

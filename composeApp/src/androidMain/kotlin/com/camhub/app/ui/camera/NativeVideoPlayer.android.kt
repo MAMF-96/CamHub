@@ -1,5 +1,8 @@
 package com.camhub.app.ui.camera
 
+import android.view.TextureView
+import android.graphics.Paint
+import android.graphics.ColorMatrixColorFilter
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -104,6 +107,7 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
         onDispose { p.removeListener(listener); player = null; SharedPlayers.release(url, p) }
     }
     val p = player
+    val boost = LocalNightBoost.current
     // Background / screen off: stop pulling video (and playing camera audio); resume when visible again.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(p, lifecycle) {
@@ -133,7 +137,10 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.camera_player, null) as PlayerView).also { it.player = p }
             },
-            update = { it.player = p },
+            update = {
+                it.player = p
+                (it.videoSurfaceView as? TextureView)?.setLayerPaint(if (boost) Paint().apply { colorFilter = ColorMatrixColorFilter(NightBoostMatrix.values) } else null)
+            },
             onRelease = { it.player = null },
             modifier = Modifier.fillMaxSize(),
         )

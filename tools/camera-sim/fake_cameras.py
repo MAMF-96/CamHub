@@ -2,7 +2,7 @@
 
 Simulates (TCP/UDP servers bind 127.0.0.1 except WS-Discovery, which listens on UDP :3702 on all interfaces):
   - IP camera on TCP :8084: /snapshot.jpg, /video (MJPEG), ONVIF SOAP at /onvif/device_service,
-    HTTP Digest variants under /digest/, and a 302 at /redirect/snapshot.jpg (user admin / password cam123).
+    PTZ with presets, HTTP Digest variants under /digest/, and a 302 at /redirect/snapshot.jpg (user admin / password cam123).
   - ONVIF WS-Discovery responder on UDP :3702 (multicast 239.255.255.250) advertising the camera above.
   - V720 / A9 camera in AP mode on TCP :6123 (live JPEG/A-law stream, settings, SD card, talk-back).
     Code 9000 is a sim-only hook that reports what the sim received.
@@ -11,7 +11,7 @@ Simulates (TCP/UDP servers bind 127.0.0.1 except WS-Discovery, which listens on 
 Requires only the python3 standard library. Pillow is optional: if it is installed, snapshots are drawn
 with a label; otherwise a built-in 8x8 JPEG is served.
 """
-import json, threading, time, io, base64, hashlib, re, datetime, os, socket, struct, math
+import json, threading, time, io, base64, hashlib, html, re, datetime, os, socket, struct, math
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -34,9 +34,9 @@ except Exception:
     # A comment segment with the frame number: frames differ, as from a real camera.
     def jpeg(n): return TINY_JPEG[:2] + b"\xff\xfe\x00\x06" + struct.pack(">I", n & 0xFFFFFFFF) + TINY_JPEG[2:]
 
-ONVIF_NS = 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"'
+ONVIF_NS = 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"'
 def soap(body): return ('<?xml version="1.0" encoding="UTF-8"?><s:Envelope %s><s:Body>%s</s:Body></s:Envelope>' % (ONVIF_NS, body)).encode()
-def fault(reason): return soap('<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:NotAuthorized</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang="en">%s</s:Text></s:Reason></s:Fault>' % reason)
+def fault(reason, code="NotAuthorized"): return soap('<s:Fault><s:Code><s:Value>s:Sender</s:Value><s:Subcode><s:Value>ter:%s</s:Value></s:Subcode></s:Code><s:Reason><s:Text xml:lang="en">%s</s:Text></s:Reason></s:Fault>' % (code, reason))
 
 def digest_ok(body):
     def tag(name):
@@ -59,6 +59,38 @@ def digest_header_ok(header, method):
     ha1 = md5("%s:%s:%s" % (CAM_USER, DIGEST_REALM, CAM_PASS)); ha2 = md5("%s:%s" % (method, p.get("uri", "")))
     return p.get("response") == md5("%s:%s:%s:%s:auth:%s" % (ha1, p["nonce"], p.get("nc"), p.get("cnonce"), ha2))
 
+# PTZ state; GET /ptz/state is a sim-only hook that reports it to the live test.
+PTZ = {"pan": 0.0, "tilt": 0.0, "zoom": 0.0, "moves": 0, "stops": 0, "last": None, "at": None, "presets": {"1": "Door"}, "next": 2}
+PTZ_LOCK = threading.Lock()
+PTZ_OPS = ("ContinuousMove", "Stop", "GetPresets", "GotoPreset", "SetPreset", "RemovePreset")
+
+def ptz_reply(op, body):
+    """(printed detail, response body), or (reason, None) for a fault."""
+    def arg(name):
+        m = re.search(r"<(?:\w+:)?%s>([^<]*)<" % name, body); return html.unescape(m.group(1)) if m else None
+    def axis(name, attr):
+        m = re.search(r'<(?:\w+:)?%s [^>]*\b%s="([^"]*)"' % (name, attr), body); return float(m.group(1)) if m else 0.0
+    detail, out = "", ""
+    token = arg("PresetToken")
+    with PTZ_LOCK:
+        if op == "ContinuousMove":
+            PTZ.update(pan=axis("PanTilt", "x"), tilt=axis("PanTilt", "y"), zoom=axis("Zoom", "x"), at=None); PTZ["moves"] += 1
+            PTZ["last"] = [PTZ["pan"], PTZ["tilt"], PTZ["zoom"]]
+            detail = "pan=%g tilt=%g zoom=%g" % tuple(PTZ["last"])
+        elif op == "Stop":
+            PTZ.update(pan=0.0, tilt=0.0, zoom=0.0); PTZ["stops"] += 1
+        elif op == "GetPresets":
+            out = "".join('<tptz:Preset token="%s"><tt:Name>%s</tt:Name></tptz:Preset>' % (k, html.escape(v)) for k, v in PTZ["presets"].items())
+        elif op == "SetPreset":
+            token = str(PTZ["next"]); PTZ["next"] += 1; PTZ["presets"][token] = arg("PresetName") or token
+            detail, out = "%s %s" % (token, PTZ["presets"][token]), "<tptz:PresetToken>%s</tptz:PresetToken>" % token
+        else:
+            if token not in PTZ["presets"]: return "No such preset", None
+            detail = token
+            if op == "GotoPreset": PTZ["at"] = token
+            else: del PTZ["presets"][token]
+    return detail, "<tptz:%sResponse>%s</tptz:%sResponse>" % (op, out, op)
+
 class Camera(BaseHTTPRequestHandler):
     def log_message(self, *a): pass
     def digest_gate(self):
@@ -75,6 +107,8 @@ class Camera(BaseHTTPRequestHandler):
         if self.path == "/redirect/snapshot.jpg":
             self.send_response(302); self.send_header("Location", "/snapshot.jpg"); self.send_header("Content-Length", "0"); self.end_headers(); return
         if self.path.startswith("/digest/") and not self.digest_gate(): return
+        if self.path == "/ptz/state":
+            with PTZ_LOCK: return self.send(200, "application/json", json.dumps(PTZ).encode())
         if self.path in ("/snapshot.jpg", "/digest/snapshot.jpg"): return self.send(200, "image/jpeg", jpeg(int(time.time())))
         if self.path in ("/video", "/digest/video"):
             self.send_response(200); self.send_header("Content-Type", "multipart/x-mixed-replace; boundary=frame"); self.end_headers()
@@ -89,9 +123,9 @@ class Camera(BaseHTTPRequestHandler):
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8", "replace")
         if self.path != "/onvif/device_service": return self.send(404, "text/plain", b"")
-        op = re.search(r"<(?:\w+:)?(Get\w+)[\s/>]", body.split("Body", 1)[-1])
+        op = re.search(r"<(?:\w+:)?(Get\w+|%s)[\s/>]" % "|".join(PTZ_OPS), body.split("Body", 1)[-1])
         op = op.group(1) if op else "?"
-        print("CAMERA ONVIF <-", op, flush=True)
+        if op not in PTZ_OPS or not digest_ok(body): print("CAMERA ONVIF <-", op, flush=True)
         x = "application/soap+xml; charset=utf-8"
         if op == "GetSystemDateAndTime":
             t = datetime.datetime.now(datetime.timezone.utc)
@@ -99,13 +133,17 @@ class Camera(BaseHTTPRequestHandler):
                 "<tt:Time><tt:Hour>%d</tt:Hour><tt:Minute>%d</tt:Minute><tt:Second>%d</tt:Second></tt:Time><tt:Date><tt:Year>%d</tt:Year><tt:Month>%d</tt:Month><tt:Day>%d</tt:Day></tt:Date>"
                 "</tt:UTCDateTime></tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>" % (t.hour, t.minute, t.second, t.year, t.month, t.day)))
         if not digest_ok(body): return self.send(400, x, fault("Sender not Authorized"))
+        if op in PTZ_OPS:
+            detail, reply = ptz_reply(op, body)
+            print("CAMERA ONVIF <-", op, detail, flush=True)
+            return self.send(400, x, fault(detail, "NoToken")) if reply is None else self.send(200, x, soap(reply))
         if op == "GetCapabilities":
-            return self.send(200, x, soap("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media></tds:Capabilities></tds:GetCapabilitiesResponse>"))
+            return self.send(200, x, soap("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>"))
         if op == "GetProfiles":
             return self.send(200, x, soap('<trt:GetProfilesResponse><trt:Profiles token="main" fixed="true"><tt:Name>MainStream</tt:Name>'
                 '<tt:VideoEncoderConfiguration token="v0"><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>'
-                '<tt:AudioEncoderConfiguration token="a0"><tt:Encoding>G711</tt:Encoding></tt:AudioEncoderConfiguration></trt:Profiles>'
-                '<trt:Profiles token="sub"><tt:Name>SubStream</tt:Name><tt:VideoEncoderConfiguration token="v1"><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles>'
+                '<tt:AudioEncoderConfiguration token="a0"><tt:Encoding>G711</tt:Encoding></tt:AudioEncoderConfiguration><tt:PTZConfiguration token="p0"><tt:Name>PTZ</tt:Name></tt:PTZConfiguration></trt:Profiles>'
+                '<trt:Profiles token="sub"><tt:Name>SubStream</tt:Name><tt:VideoEncoderConfiguration token="v1"><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>640</tt:Width><tt:Height>360</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration><tt:PTZConfiguration token="p0"/></trt:Profiles>'
                 '</trt:GetProfilesResponse>'))
         if op == "GetStreamUri":
             return self.send(200, x, soap("<trt:GetStreamUriResponse><trt:MediaUri><tt:Uri>rtsp://127.0.0.1:8554/live?profile=main&amp;x=1</tt:Uri></trt:MediaUri></trt:GetStreamUriResponse>"))

@@ -76,6 +76,7 @@ kotlin {
             @OptIn(org.jetbrains.compose.ExperimentalComposeLibrary::class)
             implementation(compose.uiTest)
             implementation(libs.robolectric)
+            implementation(libs.ktor.client.mock)
         }
         val androidInstrumentedTest by getting {
             dependencies {

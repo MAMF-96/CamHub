@@ -29,14 +29,14 @@ expect fun networkChanges(): Flow<String?>
  * iOS local notification). Implementations live in composeApp.
  */
 interface SystemNotifier {
-    /** Shows a notification; silently does nothing if the OS permission was not granted. */
-    fun notify(title: String, body: String)
+    /** Shows a notification in place of the last one with the same [tag] (`motion:…` = a motion alert), with an optional JPEG; silently does nothing if the OS permission was not granted. */
+    fun notify(title: String, body: String, tag: String = "camera_discovery", image: ByteArray? = null)
 
     /** Asks the user for the notification permission where the OS needs one (Android 13+, iOS). Idempotent. */
     fun requestPermission()
 }
 
 object NoOpSystemNotifier : SystemNotifier {
-    override fun notify(title: String, body: String) = Unit
+    override fun notify(title: String, body: String, tag: String, image: ByteArray?) = Unit
     override fun requestPermission() = Unit
 }

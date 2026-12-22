@@ -9,6 +9,9 @@ import com.camhub.app.discovery.CameraProbeOptions
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
 import com.camhub.app.integration.camera.CameraHttpException
+import com.camhub.app.integration.camera.OnvifFault
+import com.camhub.app.integration.camera.OnvifPreset
+import com.camhub.app.integration.camera.PtzCameras
 import com.camhub.app.integration.camera.discoverOnvifCameras
 import com.camhub.app.integration.camera.fetchSnapshot
 import com.camhub.app.integration.camera.isJpeg
@@ -50,6 +53,7 @@ import com.camhub.app.ui.camera.pvNoticeText
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
+import io.ktor.client.statement.bodyAsText
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -74,6 +78,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.double
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
@@ -131,6 +137,29 @@ class CameraSimLiveTest {
             assertTrue(frames.size >= 2 && frames.all { isJpeg(it) && it.size > 100 }, "MJPEG frames")
             assertTrue(frames.map { it.contentHashCode() }.distinct().size >= 2, "frames change")
             println("✓ MJPEG ${frames.map { it.size }} bytes")
+            // ONVIF PTZ: offered for the strict ONVIF camera and for the one where MJPEG won.
+            suspend fun ptzState() = Json.parseToJsonElement(http.get("http://127.0.0.1:8084/ptz/state").bodyAsText()).jsonObject
+            fun JsonObject.num(k: String) = getValue(k).jsonPrimitive.double
+            assertNotNull(PtzCameras.get(porch.id), "PTZ survives MJPEG winning")
+            val ptz = assertNotNull(PtzCameras.get(garden.id), "PTZ")
+            ptz.move(-0.5f, 0f, 0f)
+            assertEquals(-0.5, ptzState().num("pan"))
+            ptz.stop()
+            assertEquals(0.0, ptzState().num("pan"))
+            ptz.move(0f, 0f, 0.5f)
+            assertEquals(0.5, ptzState().num("zoom"))
+            ptz.stop()
+            assertEquals(0.0, ptzState().num("zoom"))
+            assertTrue(OnvifPreset("1", "Door") in ptz.presets())
+            val saved = assertNotNull(ptz.savePreset("Window & <desk>"))
+            assertTrue(OnvifPreset(saved, "Window & <desk>") in ptz.presets())
+            ptz.gotoPreset(saved)
+            assertEquals(saved, ptzState().getValue("at").jsonPrimitive.content)
+            ptz.removePreset(saved)
+            assertTrue(ptz.presets().none { it.token == saved })
+            val gone = runCatching { ptz.gotoPreset(saved) }.exceptionOrNull()
+            assertTrue(gone is OnvifFault && !gone.notAuthorized, "unknown preset → $gone")
+            println("✓ PTZ move/zoom/stop + presets")
             // HTTP Digest (RFC 2617): the sim rejects Basic on /digest/*, so this proves the 401 → Digest retry.
             val digestUrl = "http://admin:cam123@127.0.0.1:8084/digest/snapshot.jpg"
             val digestSnap = fetchSnapshot(http, digestUrl)
@@ -303,7 +332,7 @@ class CameraSimLiveTest {
                 hub.connect()
                 val sent = mutableListOf<Pair<String, String>>()
                 val notifier = object : SystemNotifier {
-                    override fun notify(title: String, body: String) { sent += title to body }
+                    override fun notify(title: String, body: String, tag: String, image: ByteArray?) { sent += title to body }
                     override fun requestPermission() = Unit
                 }
                 val ints = hub.integrations.map { l -> l.map { it.config } }.stateIn(scope, SharingStarted.Eagerly, emptyList())

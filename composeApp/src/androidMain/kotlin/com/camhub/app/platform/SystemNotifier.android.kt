@@ -1,5 +1,6 @@
 package com.camhub.app.platform
 
+import android.graphics.BitmapFactory
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.NotificationChannel
@@ -14,7 +15,6 @@ import com.camhub.app.CamHubApplication
 import com.camhub.app.R
 import com.camhub.app.media.AndroidAppContext
 
-private const val CHANNEL_ID = "camera_discovery"
 private const val NOTIFICATION_ID = 7201
 
 private class AndroidSystemNotifier : SystemNotifier {
@@ -24,27 +24,31 @@ private class AndroidSystemNotifier : SystemNotifier {
         Build.VERSION.SDK_INT < 33 || ctx.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     @SuppressLint("MissingPermission") // checked in granted()
-    override fun notify(title: String, body: String) {
+    override fun notify(title: String, body: String, tag: String, image: ByteArray?) {
         runCatching {
             if (!granted()) return
             val c = ctx
-            if (Build.VERSION.SDK_INT >= 26) {
-                c.getSystemService(NotificationManager::class.java)
-                    .createNotificationChannel(NotificationChannel(CHANNEL_ID, c.getString(R.string.camera_discovery), NotificationManager.IMPORTANCE_DEFAULT))
-            }
+            val motion = tag.startsWith("motion:")
+            val channel = if (motion) "camera_motion" else "camera_discovery"
+            c.getSystemService(NotificationManager::class.java).createNotificationChannel(
+                if (motion) NotificationChannel(channel, c.getString(R.string.camera_motion), NotificationManager.IMPORTANCE_HIGH)
+                else NotificationChannel(channel, c.getString(R.string.camera_discovery), NotificationManager.IMPORTANCE_DEFAULT),
+            )
+            val picture = image?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
             val open = c.packageManager.getLaunchIntentForPackage(c.packageName)?.let {
                 PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             }
-            val n = NotificationCompat.Builder(c, CHANNEL_ID)
+            val n = NotificationCompat.Builder(c, channel)
                 .setSmallIcon(android.R.drawable.ic_menu_camera)
                 .setContentTitle(title)
                 .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setLargeIcon(picture)
+                .setStyle(if (picture != null) NotificationCompat.BigPictureStyle().bigPicture(picture) else NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(if (motion) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .build()
-            NotificationManagerCompat.from(c).notify(NOTIFICATION_ID, n)
+            NotificationManagerCompat.from(c).notify(tag, NOTIFICATION_ID, n)
         }
     }
 

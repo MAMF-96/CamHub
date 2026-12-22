@@ -1,5 +1,7 @@
 package com.camhub.app.ui.settings
 
+import com.camhub.app.guard.KEEP_GB
+import com.camhub.app.guard.KEEP_DAYS
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.camhub.app.APP_VERSION
@@ -34,7 +34,7 @@ import com.camhub.app.ui.components.CardTitle
 import com.camhub.app.ui.components.GlassPanel
 import com.camhub.app.ui.components.PillButton
 import com.camhub.app.ui.components.SegmentedTabs
-import com.camhub.app.ui.components.Switch
+import com.camhub.app.ui.components.SwitchRow
 import com.camhub.app.ui.components.TextButton
 import com.camhub.app.ui.discovery.formatClock
 import com.camhub.app.ui.strings.LocalStrings
@@ -51,6 +51,7 @@ fun SettingsScreen(vm: CamHubViewModel, arabic: Boolean) {
         Column(Modifier.widthIn(max = 1020.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(20.dp)) {
             Text(LocalStrings.current.settings, style = MaterialTheme.typography.headlineSmall)
             AddedCamerasSection(vm, arabic)
+            RecordingsSection(vm, arabic)
             CameraDiscoverySection(vm, arabic)
             SettingsCard(if (arabic) "المظهر واللغة" else "Appearance & language", Lucide.Globe) {
                 FlowRow(
@@ -82,17 +83,6 @@ private fun SettingsCard(title: String, icon: ImageVector, content: @Composable 
             CardTitle(title, icon = icon)
             content()
         }
-    }
-}
-
-@Composable
-private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().toggleable(checked, role = Role.Switch, onValueChange = onChange), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(title, style = MaterialTheme.typography.bodyMedium)
-            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = checked, onCheckedChange = null)
     }
 }
 
@@ -140,8 +130,8 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
             cfg.notifications, vm::setCameraNotifications,
         )
         Text(
-            if (arabic) "يعمل البحث فقط أثناء تشغيل CamHub (لا توجد خدمة في الخلفية)، لذا لن تصلك إشعارات والتطبيق مغلق."
-            else "Scanning only runs while CamHub is running — there is no background service, so you won't be notified while the app is closed.",
+            if (arabic) "يعمل البحث فقط أثناء تشغيل CamHub، لذا لن تصلك إشعارات عن كاميرات جديدة والتطبيق مغلق."
+            else "Scanning only runs while CamHub is running, so you won't be told about new cameras while the app is closed.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -157,5 +147,33 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
         if (cfg.dismissed.isNotEmpty()) TextButton(onClick = vm::resetDismissedCameras) {
             Text(if (arabic) "إظهار الكاميرات المتجاهلة (${cfg.dismissed.size})" else "Show dismissed cameras again (${cfg.dismissed.size})")
         }
+    }
+}
+
+/** Date stamp, and how much of the automatic recordings is kept. */
+@Composable
+private fun RecordingsSection(vm: CamHubViewModel, arabic: Boolean) {
+    val cfg by vm.guardSettings.collectAsState()
+    SettingsCard(if (arabic) "التسجيلات" else "Recordings", Lucide.Film) {
+        SwitchRow(
+            if (arabic) "ختم التاريخ والوقت" else "Date and time stamp",
+            if (arabic) "يُكتب على الصور ومقاطع الفيديو المحفوظة." else "Written on saved photos and videos.",
+            cfg.stamp,
+        ) { on -> vm.updateGuard { it.copy(stamp = on) } }
+        Text(if (arabic) "حذف التسجيلات التلقائية القديمة" else "Delete old automatic recordings", style = MaterialTheme.typography.labelLarge)
+        SegmentedTabs(
+            items = KEEP_DAYS, selected = cfg.keepDays, onSelect = { d -> vm.updateGuard { it.copy(keepDays = d) } },
+            label = { if (it == 0) (if (arabic) "أبداً" else "Never") else if (arabic) "$it يوم" else "$it days" },
+        )
+        Text(if (arabic) "أقصى مساحة لها" else "Most space they may use", style = MaterialTheme.typography.labelLarge)
+        SegmentedTabs(
+            items = KEEP_GB, selected = cfg.keepGb, onSelect = { g -> vm.updateGuard { it.copy(keepGb = g) } },
+            label = { if (it == 0) (if (arabic) "بلا حد" else "No limit") else "$it GB" },
+        )
+        Text(
+            if (arabic) "يُحذف الأقدم أولاً، ومن مقاطع الحركة والتسجيل المجدول فقط. صورك وتسجيلاتك اليدوية والتصوير المتتابع تبقى دائماً."
+            else "Oldest first, and only motion clips and timed recordings. Your photos, your own recordings and time-lapses always stay.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

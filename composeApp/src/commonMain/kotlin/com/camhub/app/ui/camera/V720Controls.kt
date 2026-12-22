@@ -45,6 +45,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -365,17 +366,9 @@ private fun ptzSend(st: V720Stream, dir: Int, onError: ((Throwable) -> Unit)? = 
 
 /** D-pad: press sends the direction, release (or cancellation) sends stop (`motorState` 0), as the vendor app does. */
 @Composable
-private fun PtzPad(arabic: Boolean, enabled: Boolean, onPress: (Int) -> Unit, onRelease: () -> Unit) {
+internal fun PtzPad(arabic: Boolean, enabled: Boolean, onPress: (Int) -> Unit, onRelease: () -> Unit) {
     @Composable
-    fun Key(icon: androidx.compose.ui.graphics.vector.ImageVector, desc: String, dir: Int) {
-        Surface(
-            Modifier.size(44.dp).pointerInput(enabled, dir) {
-                if (!enabled) return@pointerInput
-                detectTapGestures(onPress = { onPress(dir); try { tryAwaitRelease() } finally { onRelease() } })
-            },
-            shape = RoundedCornerShape(12.dp), color = if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-        ) { androidx.compose.foundation.layout.Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(icon, desc) } }
-    }
+    fun Key(icon: ImageVector, desc: String, dir: Int) = HoldKey(icon, desc, enabled, { onPress(dir) }, onRelease)
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Key(Icons.Rounded.KeyboardArrowUp, if (arabic) "أعلى" else "Up", V720Commands.PTZ_UP)
         // Physical directions: the pad must not mirror in RTL.
@@ -386,6 +379,18 @@ private fun PtzPad(arabic: Boolean, enabled: Boolean, onPress: (Int) -> Unit, on
         } }
         Key(Icons.Rounded.KeyboardArrowDown, if (arabic) "أسفل" else "Down", V720Commands.PTZ_DOWN)
     }
+}
+
+/** A button that acts while held. [onPress] and [onRelease] must read current state: they are captured until [enabled] changes. */
+@Composable
+internal fun HoldKey(icon: ImageVector, desc: String, enabled: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
+    Surface(
+        Modifier.size(44.dp).pointerInput(enabled, desc) {
+            if (!enabled) return@pointerInput
+            detectTapGestures(onPress = { onPress(); try { tryAwaitRelease() } finally { onRelease() } })
+        },
+        shape = RoundedCornerShape(12.dp), color = if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+    ) { androidx.compose.foundation.layout.Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(icon, desc) } }
 }
 
 /** Scans for routers (`211`), then asks for the password and sends `204 {s,p}` after a confirmation. */

@@ -20,6 +20,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.Instant
 import com.camhub.app.platform.secureRandomBytes
@@ -31,6 +33,7 @@ data class CameraEndpoints(
     val snapshotUrl: String?,
     val hasAudio: Boolean?,
     val model: String? = null,
+    val ptz: OnvifPtz? = null,
 )
 
 /** Common paths used by cheap Wi-Fi cameras, ESP32-CAM, IP Webcam (Android), Foscam, Hikvision, Dahua… */
@@ -81,9 +84,10 @@ class OnvifClient(
 
     suspend fun resolve(): CameraEndpoints {
         syncClock()
-        val media = runCatchingCancellable { Onvif.parseMediaXAddr(call(deviceServiceUrl, Onvif.GET_CAPABILITIES)) }
+        val capabilities = runCatchingCancellable { call(deviceServiceUrl, Onvif.GET_CAPABILITIES) }
             .onFailure { if (it is OnvifFault && it.notAuthorized) throw it }
-            .getOrNull() ?: deviceServiceUrl
+            .getOrNull()
+        val media = capabilities?.let(Onvif::parseMediaXAddr) ?: deviceServiceUrl
         val profiles = Onvif.parseProfiles(call(media, Onvif.GET_PROFILES))
         // Main stream = the biggest resolution.
         val profile = profiles.maxByOrNull { (it.width ?: 0) * (it.height ?: 0) } ?: throw OnvifFault("Camera has no media profiles", false)
@@ -96,6 +100,9 @@ class OnvifClient(
             snapshotUrl = snap?.let { withCredentials(it, username, password, serviceHost) },
             hasAudio = if (stream != null) profile.hasAudio else false,
             model = profile.name,
+            ptz = capabilities?.let(Onvif::parsePtzXAddr)?.let { url ->
+                (profile.takeIf { it.hasPtz } ?: profiles.firstOrNull { it.hasPtz })?.let { OnvifPtz(this, url, it.token) }
+            },
         )
     }
 }
@@ -112,17 +119,31 @@ class CameraIntegration(
 ) : PollingIntegration(config, logger, intervalMs = 20_000) {
 
     private var endpoints: CameraEndpoints? = null
+    private val deviceId = config.deviceId("camera")
     private val base = "http://${config.host}${if (config.port == 80) "" else ":${config.port}"}"
+
+    private fun drop() {
+        endpoints?.ptz?.let { PtzCameras.unregister(deviceId, it) }
+        endpoints = null
+    }
+
+    override suspend fun stop() {
+        super.stop()
+        drop()
+    }
 
     override suspend fun poll(): List<SmartDevice> {
         val ep = endpoints ?: resolveEndpoints().also {
             endpoints = it
             log("${config.name}: ${it.streamKind} ${redactCredentials(it.streamUrl ?: it.snapshotUrl ?: "")}")
+            it.ptz?.let { ptz -> PtzCameras.register(deviceId, ptz) }
         }
-        if (!alive(ep)) { endpoints = null; error("Camera not answering") }
+        // stop() may have run on another thread while we were registering.
+        if (!currentCoroutineContext().isActive) { drop(); throw CancellationException() }
+        if (!alive(ep)) { drop(); error("Camera not answering") }
         return listOf(
             SmartDevice(
-                id = config.deviceId("camera"), name = config.name, nameAr = config.name, room = RoomId.OTHER, isOnline = true, ipAddress = config.host,
+                id = deviceId, name = config.name, nameAr = config.name, room = RoomId.OTHER, isOnline = true, ipAddress = config.host,
                 streamUrl = ep.streamUrl, snapshotUrl = ep.snapshotUrl, streamKind = ep.streamKind, hasAudio = ep.hasAudio,
             ),
         )
@@ -199,11 +220,11 @@ class CameraIntegration(
         }
         val snap = explicitSnapshot()?.let(::http) ?: o?.snapshotUrl ?: firstSnapshot(snapshotCandidates)
         return when {
-            mjpeg != null -> CameraEndpoints(mjpeg, CameraStreamKind.MJPEG, snap, hasAudio = false, model = o?.model)
-            explicit?.startsWith("rtsp://") == true -> CameraEndpoints(rtsp(explicit), CameraStreamKind.RTSP, snap, hasAudio = o?.hasAudio)
+            mjpeg != null -> CameraEndpoints(mjpeg, CameraStreamKind.MJPEG, snap, hasAudio = false, model = o?.model, ptz = o?.ptz)
+            explicit?.startsWith("rtsp://") == true -> CameraEndpoints(rtsp(explicit), CameraStreamKind.RTSP, snap, hasAudio = o?.hasAudio, ptz = o?.ptz)
             o?.streamUrl != null -> o.copy(snapshotUrl = snap)
-            snap != null -> CameraEndpoints(null, CameraStreamKind.SNAPSHOT, snap, hasAudio = false)
-            tcpProbe(config.host, CameraPaths.RTSP_PORT) -> CameraEndpoints(rtsp(explicit ?: "/"), CameraStreamKind.RTSP, null, hasAudio = null)
+            snap != null -> CameraEndpoints(null, CameraStreamKind.SNAPSHOT, snap, hasAudio = false, ptz = o?.ptz)
+            tcpProbe(config.host, CameraPaths.RTSP_PORT) -> CameraEndpoints(rtsp(explicit ?: "/"), CameraStreamKind.RTSP, null, hasAudio = null, ptz = o?.ptz)
             else -> throw onvifAuthError ?: IllegalStateException("No ONVIF, MJPEG, snapshot or RTSP answer from ${config.host}")
         }
     }

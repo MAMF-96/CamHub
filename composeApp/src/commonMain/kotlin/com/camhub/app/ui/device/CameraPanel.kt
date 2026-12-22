@@ -1,5 +1,8 @@
 package com.camhub.app.ui.device
 
+import com.camhub.app.ui.camera.WatchControls
+import com.camhub.app.ui.camera.LocalNightBoost
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -63,6 +66,7 @@ import com.camhub.app.ui.camera.CameraView
 import com.camhub.app.ui.camera.CaptureNotice
 import com.camhub.app.ui.camera.CaptureNoticeBar
 import com.camhub.app.ui.camera.HoldToTalkButton
+import com.camhub.app.ui.camera.PtzControls
 import com.camhub.app.ui.camera.PvSdCardDialog
 import com.camhub.app.ui.camera.RecordingBadge
 import com.camhub.app.ui.camera.V720Controls
@@ -165,6 +169,7 @@ private fun CameraEditDialog(device: SmartDevice, arabic: Boolean, onSave: (Stri
 private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean) {
     var muted by remember(d.id) { mutableStateOf(true) }
     var fullscreen by remember(d.id) { mutableStateOf(false) }
+    var boost by remember(d.id) { mutableStateOf(false) }
     var notice by remember(d.id) { mutableStateOf<CaptureNotice?>(null) }
     val scope = rememberCoroutineScope()
     val native = d.streamKind == CameraStreamKind.RTSP || d.streamKind == CameraStreamKind.HLS
@@ -194,19 +199,21 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
     val canRecord = feed?.canRecord == true
     fun photo() {
         val f = feed ?: return
-        scope.launch { notice = runCatching { savePhoto(f, name) }.toNotice(arabic, if (arabic) "الصورة" else "Photo") }
+        scope.launch { notice = runCatching { savePhoto(f, name, vm.stampCaptures) }.toNotice(arabic, if (arabic) "الصورة" else "Photo") }
     }
     fun toggleRecord() {
         val f = feed ?: return
         // stop() runs on captureScope so leaving the screen mid-save can't cancel it half-way.
         if (recorder.recording) scope.launch { notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, recordingText) }
-        else recorder.start(f, name) { r -> notice = r.toNotice(arabic, recordingText) }
+        else recorder.start(f, name, vm.stampCaptures) { r -> notice = r.toNotice(arabic, recordingText) }
     }
 
     @Composable
     fun Picture(modifier: Modifier) {
         val zoomed = modifier.zoomable(d.id)
-        if (feed != null) CameraFeedView(feed, zoomed) else CameraView(d, zoomed, muted = muted)
+        CompositionLocalProvider(LocalNightBoost provides boost) {
+            if (feed != null) CameraFeedView(feed, zoomed) else CameraView(d, zoomed, muted = muted)
+        }
     }
 
     Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(Color.Black).border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))) {
@@ -233,6 +240,9 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
                         Icon(if (recorder.recording) Icons.Rounded.Stop else Icons.Rounded.FiberManualRecord, if (recorder.recording) (if (arabic) "إيقاف التسجيل" else "Stop recording") else (if (arabic) "تسجيل فيديو" else "Record video"),
                             tint = if (recorder.recording) HomeColors.Coral else LocalContentColor.current)
                     }
+                    FilledTonalIconButton(onClick = { boost = !boost }) {
+                        Icon(Lucide.Moon, if (arabic) "تفتيح الصورة الليلية" else "Night boost", tint = if (boost) HomeColors.Amber else LocalContentColor.current)
+                    }
                     FilledTonalIconButton(onClick = { fullscreen = false }) { Icon(Icons.Rounded.FullscreenExit, if (arabic) "إغلاق ملء الشاشة" else "Exit fullscreen") }
                 }
                 CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 520.dp))
@@ -249,6 +259,11 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
             Icon(Lucide.Maximize, null, Modifier.size(16.dp))
             Spacer(Modifier.width(6.dp))
             Text(if (arabic) "ملء الشاشة" else "Fullscreen")
+        }
+        FilledTonalButton(onClick = { boost = !boost }) {
+            Icon(Lucide.Moon, null, Modifier.size(16.dp), tint = if (boost) HomeColors.Amber else LocalContentColor.current)
+            Spacer(Modifier.width(6.dp))
+            Text(if (boost) (if (arabic) "إيقاف التفتيح" else "Boost off") else if (arabic) "تفتيح ليلي" else "Night boost")
         }
         if (canPhoto) FilledTonalButton(onClick = ::photo) {
             Icon(Lucide.Camera, null, Modifier.size(16.dp))
@@ -273,6 +288,8 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
         if (arabic) "الصور والتسجيل متاحة لكاميرات V720 وMJPEG؛ بث RTSP/HLS يُعرض فقط." else "Photo and recording work for V720 and MJPEG cameras; RTSP/HLS streams are view-only.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    PtzControls(d.id, d.isOnline, arabic, onNotice = { notice = it })
+    WatchControls(d, vm, arabic, onNotice = { notice = it })
     val pv = pvCam
     if (v720) V720Controls(d, vm, arabic, talk, onNotice = { notice = it })
     else if (pv != null) PvControls(d, pv, vm, arabic, onNotice = { notice = it })

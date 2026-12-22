@@ -2,7 +2,7 @@ package com.camhub.app.ui.cameras
 
 import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.SmartDevice
-import com.camhub.app.ui.camera.feedMode
+import com.camhub.app.integration.camera.feedMode
 
 /** Most V720 / MJPEG streams the grid keeps open at once (each is a socket plus a decoder). */
 const val MAX_LIVE_TILES = 4

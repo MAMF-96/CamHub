@@ -1,5 +1,9 @@
 package com.camhub.app.ui.camera
 
+import com.camhub.app.media.saveAvi
+import com.camhub.app.media.dateStamp
+import com.camhub.app.media.captureStamp
+import com.camhub.app.media.JpegTools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.integration.camera.v720.ALaw
-import com.camhub.app.media.AVI_MIME
 import com.camhub.app.media.AviMjpegWriter
 import com.camhub.app.media.MediaSaver
 import com.camhub.app.media.SavedMedia
@@ -52,23 +55,14 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 
 /** Outlives the camera panel: a recording still in progress when the panel closes is finished and saved here. */
 internal val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, _ -> /* never crash the app from a capture job */ })
 
-/** "20260105-163600" in local time. */
-fun captureStamp(): String {
-    val t = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-    fun p(v: Int) = v.toString().padStart(2, '0')
-    return "${t.year}${p(t.monthNumber)}${p(t.dayOfMonth)}-${p(t.hour)}${p(t.minute)}${p(t.second)}"
-}
-
-/** Saves the feed's latest JPEG as a photo. */
-suspend fun savePhoto(feed: CameraFeed, cameraName: String): SavedMedia {
-    val jpeg = feed.latestJpeg ?: error("No picture yet")
+/** Saves the feed's latest JPEG as a photo; [stamp] writes the date and time on it. */
+suspend fun savePhoto(feed: CameraFeed, cameraName: String, stamp: Boolean): SavedMedia {
+    val now = feed.latestJpeg ?: error("No picture yet")
+    val jpeg = if (stamp) withContext(Dispatchers.Default) { JpegTools.stamp(now, dateStamp(currentTimeMillis())) } else now
     return MediaSaver.savePhoto(captureFileName(cameraName, captureStamp(), "jpg"), jpeg)
 }
 
@@ -99,7 +93,7 @@ class CameraRecorder {
      * Starts recording; [onAutoStop] receives the result when the size limit (or a write error such as a full disk)
      * ends the recording. What was written before such an error is still saved when possible.
      */
-    fun start(feed: CameraFeed, cameraName: String, onAutoStop: (Result<SavedMedia>) -> Unit) {
+    fun start(feed: CameraFeed, cameraName: String, stamp: Boolean, onAutoStop: (Result<SavedMedia>) -> Unit) {
         if (recording || saving || !feed.canRecord) return
         val t = MediaSaver.newTempFile()
         val audio = feed.audio
@@ -109,23 +103,18 @@ class CameraRecorder {
         startedAtMs = currentTimeMillis()
         recording = true
         var writeError: Throwable? = null
-        try {
-            feed.latestJpeg?.let { w.addVideoFrame(it, startedAtMs) } // the picture on screen starts the clip
-        } catch (e: Throwable) {
-            if (e is CancellationException) throw e
-            writeError = e
-        }
+        fun add(jpeg: ByteArray, at: Long) = w.addVideoFrame(if (stamp) JpegTools.stamp(jpeg, dateStamp(at)) else jpeg, at)
+        val first = feed.latestJpeg // the picture on screen starts the clip
         // Own buffered subscriptions (the shared flow drops the oldest frame for slow collectors).
         val video = feed.jpegs.buffer(RECORDER_BUFFER).map { RecEvent.Video(it, currentTimeMillis()) }
         val events = if (audio != null) merge(video, audio.buffer(RECORDER_BUFFER).map { RecEvent.Audio(it) }) else video
         job = captureScope.launch {
             try {
-                if (writeError == null) {
-                    events.takeWhile { w.bytesWritten < AviMjpegWriter.MAX_BYTES }.collect { e ->
-                        when (e) {
-                            is RecEvent.Video -> w.addVideoFrame(e.jpeg, e.at)
-                            is RecEvent.Audio -> w.addAudio(e.pcm)
-                        }
+                first?.let { add(it, startedAtMs) }
+                events.takeWhile { w.bytesWritten < AviMjpegWriter.MAX_BYTES }.collect { e ->
+                    when (e) {
+                        is RecEvent.Video -> add(e.jpeg, e.at)
+                        is RecEvent.Audio -> w.addAudio(e.pcm)
                     }
                 }
             } catch (e: CancellationException) {
@@ -153,8 +142,7 @@ class CameraRecorder {
             recording = false
             saving = true
             runCatchingCancellable {
-                if (w.videoFrames == 0) error("No frames were recorded")
-                MediaSaver.saveVideo(fileName, AVI_MIME) { sink -> w.finish(sink) }
+                MediaSaver.saveAvi(fileName, w)
             }.also { lastResult = it }
         } finally {
             withContext(NonCancellable) { runCatching { t.delete() } }

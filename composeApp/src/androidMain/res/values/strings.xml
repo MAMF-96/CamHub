@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">CamHub</string>
     <string name="camera_discovery">Camera discovery</string>
+    <string name="camera_motion">Motion alerts</string>
+    <string name="camera_watch">Watching cameras</string>
+    <string name="camera_watch_on">CamHub is watching your cameras</string>
+    <string name="camera_watch_hint">Switch off motion alerts, timed recording and time-lapse to end this.</string>
 </resources>

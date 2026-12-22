@@ -1,5 +1,11 @@
 package com.camhub.app.ui.settings
 
+import com.camhub.app.ui.components.PillStyle
+import com.camhub.app.ui.components.PillButton
+import com.camhub.app.platform.V720_HOTSPOT_PREFIX
+import com.camhub.app.platform.HotspotState
+import com.camhub.app.platform.CameraHotspot
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,6 +139,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
                 Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (st.config.kind == IntegrationKind.V720 && st.health is IntegrationHealth.Failed && CameraHotspot.supported) HotspotButton(arabic, st.config.password)
             }
             Switch(
                 checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
@@ -202,7 +209,7 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                         }
                         CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     }
-                    if (k == IntegrationKind.V720) V720Fields(arabic, v720Id) { v720Id = it }
+                    if (k == IntegrationKind.V720) V720Fields(arabic, v720Id, { v720Id = it }, pass) { pass = it }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") }
@@ -260,7 +267,13 @@ private fun CameraFields(
 }
 
 @Composable
-private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -> Unit) {
+private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -> Unit, password: String, onPassword: (String) -> Unit) {
+    if (CameraHotspot.supported) {
+        HotspotButton(arabic, password)
+        OutlinedTextField(password, onPassword, singleLine = true, modifier = Modifier.fillMaxWidth(),
+            label = { Text(if (arabic) "كلمة مرور نقطة الاتصال (إن وُجدت)" else "Hotspot password (if it has one)") },
+            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+    }
     OutlinedTextField(
         deviceId, onDeviceId, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(if (arabic) "معرّف الكاميرا (اختياري)" else "Camera ID (optional)") },
@@ -277,4 +290,22 @@ private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -
         else "Listening and hold-to-talk work on Android only, not on iOS yet. Cameras whose ID starts with 22 may not have a speaker.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
     )
+}
+
+/** Joins the camera's own Wi-Fi without a trip to the phone's settings. */
+@Composable
+private fun HotspotButton(arabic: Boolean, password: String) {
+    val state by CameraHotspot.state.collectAsState()
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (state == HotspotState.JOINED) TextButton(onClick = { CameraHotspot.leave() }) { Text(if (arabic) "اترك شبكة الكاميرا" else "Leave camera Wi-Fi") }
+        else PillButton(
+            if (state == HotspotState.JOINING) (if (arabic) "جارٍ الاتصال…" else "Joining…") else if (arabic) "اتصل بشبكة الكاميرا" else "Join camera Wi-Fi",
+            onClick = { CameraHotspot.join(V720_HOTSPOT_PREFIX, password) }, enabled = state != HotspotState.JOINING, icon = Lucide.Radar, style = PillStyle.Outline,
+        )
+        when (state) {
+            HotspotState.JOINED -> if (arabic) "متصل بشبكة الكاميرا." else "Connected to the camera's Wi-Fi."
+            HotspotState.FAILED -> if (arabic) "لم يتم الاتصال. شغّل الكاميرا وقرّبها، وتأكد أن Wi-Fi والموقع مفعّلان في الهاتف." else "Not joined. Switch the camera on and bring it close; Wi-Fi and Location must be on in the phone."
+            else -> null
+        }?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+    }
 }

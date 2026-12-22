@@ -14,9 +14,9 @@ private object IosSystemNotifier : SystemNotifier {
         center.requestAuthorizationWithOptions(UNAuthorizationOptionAlert or UNAuthorizationOptionSound) { _, _ -> }
     }
 
-    override fun notify(title: String, body: String) {
+    override fun notify(title: String, body: String, tag: String, image: ByteArray?) {
         val content = UNMutableNotificationContent().apply { setTitle(title); setBody(body) }
-        val request = UNNotificationRequest.requestWithIdentifier("camera_discovery", content, null)
+        val request = UNNotificationRequest.requestWithIdentifier(tag, content, null)
         center.addNotificationRequest(request) { _ -> }
     }
 }

@@ -14,25 +14,30 @@ import android.net.NetworkRequest
  * Binding the process to the Wi-Fi network fixes that; it is released when Wi-Fi drops.
  */
 object LanNetworkBinder {
-    @Volatile private var wifi: Network? = null
+    private var wifi: Network? = null
+    private var hotspot: Network? = null
+    private var cm: ConnectivityManager? = null
+
+    /** A camera hotspot joined from inside the app goes before the phone's own Wi-Fi, which may stay connected beside it. */
+    @Synchronized fun useHotspot(n: Network?) { hotspot = n; bind() }
+
+    @Synchronized private fun useWifi(n: Network?) { wifi = n; bind() }
+    private fun bind() { cm?.bindProcessToNetwork(hotspot ?: wifi) }
 
     fun start(context: Context) {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        this.cm = cm
         val request = NetworkRequest.Builder()
             .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
             .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .build()
         cm.registerNetworkCallback(request, object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
-                wifi = network
-                cm.bindProcessToNetwork(network)
+                if (network != hotspot) useWifi(network)
             }
 
             override fun onLost(network: Network) {
-                if (wifi == network) {
-                    wifi = null
-                    cm.bindProcessToNetwork(null)
-                }
+                if (wifi == network) useWifi(null)
             }
         })
     }

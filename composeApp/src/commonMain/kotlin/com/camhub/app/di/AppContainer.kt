@@ -1,5 +1,10 @@
 package com.camhub.app.di
 
+import com.camhub.app.platform.setBackgroundWatch
+import com.camhub.app.integration.camera.watchMode
+import com.camhub.app.integration.camera.CameraFrames
+import com.camhub.app.guard.GuardStore
+import com.camhub.app.guard.CameraGuard
 import com.camhub.app.CameraHub
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraAutoScanner
@@ -37,18 +42,37 @@ class AppContainer(
     }
     val hub = CameraHub(appScope, logger, preferences, lanHttpClient)
 
+    private val cameraConfigs = hub.integrations.map { list -> list.map { it.config } }
+        .stateIn(appScope, SharingStarted.Eagerly, hub.integrations.value.map { it.config })
+
     val cameraDiscoveryStore = CameraDiscoveryStore(preferences)
 
     /** Finds cameras on the current Wi-Fi. */
     val cameraScanner = CameraAutoScanner(
         scope = appScope,
         store = cameraDiscoveryStore,
-        integrations = hub.integrations.map { list -> list.map { it.config } }
-            .stateIn(appScope, SharingStarted.Eagerly, hub.integrations.value.map { it.config }),
+        integrations = cameraConfigs,
         detector = LanCameraDetector(lanHttpClient, configuredHosts = { hub.integrations.value.map { it.config.host } }),
         notifier = systemNotifier,
         arabic = { preferences.languageCode.value == "ar" },
     )
 
-    init { appScope.launch { hub.connect() } }
+    val guardStore = GuardStore(preferences)
+
+    /** Motion alerts, timed recording, time-lapse. */
+    val guard = CameraGuard(
+        scope = appScope,
+        store = guardStore,
+        cameras = hub.cameras,
+        configs = cameraConfigs,
+        frames = { d -> d.watchMode()?.let { CameraFrames.of(lanHttpClient, d, it) } },
+        notifier = systemNotifier,
+        arabic = { preferences.languageCode.value == "ar" },
+    )
+
+    init {
+        appScope.launch { hub.connect() }
+        guard.start()
+        appScope.launch { guard.active.collect { setBackgroundWatch(it) } }
+    }
 }

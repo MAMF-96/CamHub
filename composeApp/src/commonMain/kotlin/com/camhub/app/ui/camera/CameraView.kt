@@ -1,5 +1,6 @@
 package com.camhub.app.ui.camera
 
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -206,7 +207,10 @@ fun SnapshotView(url: String, intervalMs: Long, modifier: Modifier = Modifier, c
 @Composable
 internal fun FrameBox(frame: ImageBitmap?, error: String?, modifier: Modifier, contentScale: ContentScale, quiet: Boolean = false) {
     Box(modifier, contentAlignment = Alignment.Center) {
-        if (frame != null) Image(frame, null, Modifier.fillMaxSize(), contentScale = contentScale)
+        if (frame != null) Image(
+            frame, null, Modifier.fillMaxSize(), contentScale = contentScale,
+            colorFilter = if (LocalNightBoost.current) ColorFilter.colorMatrix(NightBoostMatrix) else null,
+        )
         when {
             frame == null && error == null -> CircularProgressIndicator(Modifier.size(28.dp), color = Color.White, strokeWidth = 2.dp)
             error != null && frame == null -> if (quiet) Icon(Icons.Rounded.VideocamOff, null, tint = Color.White.copy(alpha = 0.5f)) else CameraMessage(error)
