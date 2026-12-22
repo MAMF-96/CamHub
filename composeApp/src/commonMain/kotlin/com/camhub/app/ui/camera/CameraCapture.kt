@@ -44,6 +44,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -61,7 +62,8 @@ internal val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.Default
 
 /** Saves the feed's latest JPEG as a photo; [stamp] writes the date and time on it. */
 suspend fun savePhoto(feed: CameraFeed, cameraName: String, stamp: Boolean): SavedMedia {
-    val now = feed.latestJpeg ?: error("No picture yet")
+    // Pressed right after opening the camera: the first picture is still on its way.
+    val now = withTimeoutOrNull(5_000) { while (feed.latestJpeg == null) delay(50); feed.latestJpeg } ?: error("No picture yet")
     val jpeg = if (stamp) withContext(Dispatchers.Default) { JpegTools.stamp(now, dateStamp(currentTimeMillis())) } else now
     return MediaSaver.savePhoto(captureFileName(cameraName, captureStamp(), "jpg"), jpeg)
 }

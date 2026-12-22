@@ -18,6 +18,8 @@ import com.camhub.app.model.IntegrationKind
 import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.SystemNotifier
+import com.camhub.app.ui.camera.CameraFeed
+import com.camhub.app.ui.camera.savePhoto
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
@@ -167,5 +169,16 @@ class CameraGuardTest {
         val d = cam.copy(streamUrl = null, streamKind = CameraStreamKind.SNAPSHOT, snapshotUrl = "http://x/s.jpg", ipAddress = "x")
         val p = CameraFrames.of(http, d, CameraStreamKind.SNAPSHOT).first() as CameraFrame.Problem
         assertEquals("Timeout [url=http://x/s.jpg]", p.message)
+    }
+
+    @Test
+    fun aPhotoWaitsForTheFirstPicture() = runBlocking {
+        Robolectric.setupContentProvider(FakeMediaStore::class.java, "media")
+        val feed = CameraFeed(CameraStreamKind.MJPEG)
+        val saved = async { savePhoto(feed, "Porch", stamp = false) }
+        delay(300)
+        assertTrue(!saved.isCompleted)
+        feed.latestJpeg = picture(null)
+        assertTrue(withTimeout(5_000) { saved.await() }.location.endsWith(".jpg"))
     }
 }
