@@ -1,6 +1,8 @@
 package com.camhub.app
 
+import android.Manifest
 import android.content.Intent
+import android.os.Build
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
@@ -28,6 +30,8 @@ class DeviceSmokeTest {
     init {
         // Live video never lets the UI go idle.
         Configurator.getInstance().waitForIdleTimeout = 0
+        // Asked when the first camera is found, over whatever the test is doing.
+        if (Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.grantRuntimePermission(context.packageName, Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun screenshot(name: String) {
@@ -77,7 +81,7 @@ class DeviceSmokeTest {
         screenshot("first_launch")
 
         addCamera("IP camera", "Porch", 2 to "8084", 3 to "admin", 4 to "cam123")
-        startsWith("MJPEG", 40_000)
+        text("MJPEG", 40_000)
         screenshot("ip_online")
         text("Porch").click()
         text("Fullscreen")
@@ -93,7 +97,7 @@ class DeviceSmokeTest {
         find(By.desc("Back"), "Back").click()
 
         addCamera("V720 camera (AP)", "Pocket")
-        startsWith("V720", 40_000)
+        text("V720", 40_000)
         text("Pocket").click()
         text("Fullscreen")
         screenshot("v720_camera")
@@ -103,7 +107,7 @@ class DeviceSmokeTest {
         find(By.desc("Back"), "Back").click()
 
         addCamera("PV camera (LawMate)", "Cup", 2 to "8085")
-        startsWith("RTSP", 40_000)
+        text("RTSP", 40_000)
         text("Cup").click()
         scrollTo(By.text("Record to SD"), "Record to SD")
         screenshot("pv_controls")
