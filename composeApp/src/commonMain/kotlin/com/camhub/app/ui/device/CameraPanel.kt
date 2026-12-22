@@ -1,5 +1,8 @@
 package com.camhub.app.ui.device
 
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.runtime.withFrameNanos
 import com.camhub.app.ui.camera.WatchControls
 import com.camhub.app.ui.camera.LocalNightBoost
 import androidx.compose.runtime.CompositionLocalProvider
@@ -280,7 +283,10 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
             )
         }
     }
-    if (!fullscreen) CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.fillMaxWidth())
+    // The buttons further down answer up here: scroll to it, or it would go unseen.
+    val noticePlace = remember { BringIntoViewRequester() }
+    LaunchedEffect(notice) { if (notice != null) { withFrameNanos { }; noticePlace.bringIntoView() } }
+    if (!fullscreen) CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.fillMaxWidth().bringIntoViewRequester(noticePlace))
     if (feed != null && !feed.canRecord) Text(
         if (arabic) "هذه الكاميرا تعطي لقطات فقط: التقاط الصور متاح، وتسجيل الفيديو يحتاج بث MJPEG." else "This camera gives snapshots only: photos work, video recording needs an MJPEG stream.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

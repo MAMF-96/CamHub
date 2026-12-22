@@ -97,7 +97,7 @@ class DeviceSmokeTest {
         tap { scrollTo(By.text("Time-lapse"), "Time-lapse") }
         tap { scrollTo(By.text("5 s"), "5 s") }
         scrollTo(By.text("Save now"), "Save now")
-        startsWith("Now: ")
+        scrollTo(By.textStartsWith("Now: "), "Now:")
         screenshot("watching")
         device.pressHome()
         assertTrue(shell("dumpsys activity services ${context.packageName}").let { "WatchService" in it && "isForeground=true" in it }, "service in the foreground")
