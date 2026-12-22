@@ -10,7 +10,7 @@
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>1.0.0</string>
+    <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleVersion</key><string>1</string>
     <!-- Camera photos/videos saved to Documents/CamHub show up in Files → On My iPhone → CamHub. -->
     <key>UIFileSharingEnabled</key><true/>

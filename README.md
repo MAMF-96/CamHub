@@ -13,6 +13,9 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
 
 - Live grid, full camera page with zoom, photos, video recording, media library
+- Automatic, per camera: motion alert with a clip (from 3 s before), timed recording in 10-minute parts, time-lapse. On Android with the screen off too
+- Date and time stamp on photos and videos, old automatic recordings deleted by age or space, night boost for dark pictures
+- ONVIF: pan, tilt, zoom and saved positions. V720: join its hotspot from the app (Android 10+)
 - V720: IR light, flip, SD card browse/download, listen, talk-back. PV: record, photos, files, settings, events
 - Finds new cameras on the network and can notify you, while the app is open
 

@@ -20,6 +20,19 @@ Two IP cameras get their own controls under the picture:
 | ESP32-CAM (Espressif `CameraWebServer`) | IP camera, port 80; the stream on the next port (81) is found by itself | LED light, resolution, JPEG quality, brightness, mirror, upside down |
 | "IP Webcam" Android app | IP camera, port 8080 | Torch, front camera, night vision, focus |
 
+ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (protocol Auto or ONVIF).
+
+## Automatic recording
+
+| | |
+|---|---|
+| Cameras | Every camera with a picture stream or snapshots. Not RTSP-only cameras (PV) |
+| Android | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
+| iOS | Only while the app is open: iOS gives apps no lasting background time |
+| Files | AVI, up to 5 pictures a second, no sound. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
+
+Night boost changes only what is shown, not what is saved.
+
 ## V720 (AP mode)
 
 The V720 integration talks to the camera's own Wi-Fi hotspot, raw TCP on `192.168.169.1:6123`.
