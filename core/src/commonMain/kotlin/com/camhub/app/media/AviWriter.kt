@@ -107,7 +107,7 @@ class AviMjpegWriter(
 
     /**
      * Continues a video-only [movi] an earlier writer left behind (the app was closed), as if its frames had come every
-     * [frameMs]. A frame that was only half written is dropped.
+     * [frameMs]. Whatever follows the last whole frame (half a frame, the zeros a power cut leaves) is dropped.
      */
     fun resume(frameMs: Long) {
         if (movi.size == 0L) return
@@ -118,13 +118,15 @@ class AviMjpegWriter(
         var pos = 0L
         var good = 0L        // end of the last whole chunk
         var first = ByteArray(0); var firstLen = 0
+        var broken = false
         movi.readAll { b, n ->
             var i = 0
-            while (i < n) {
+            while (i < n && !broken) {
                 if (got < 8) {
                     header[got++] = b[i++]; pos++
                     if (got == 8) {
                         size = (0..3).sumOf { (header[4 + it].toInt() and 0xFF) shl (8 * it) }
+                        if (size <= 0 || header[0] != '0'.code.toByte() || header[2] != 'd'.code.toByte()) { broken = true; continue }
                         left = size + (size and 1).toLong()
                         if (videoFrames == 0) first = ByteArray(size.coerceIn(0, 1 shl 20))
                     }

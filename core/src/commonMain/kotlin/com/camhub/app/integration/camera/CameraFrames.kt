@@ -53,6 +53,8 @@ sealed interface CameraFrame {
 object CameraFrames {
     private data class Key(val http: HttpClient, val mode: CameraStreamKind, val url: String)
 
+    /** HTTP errors quote the address, which may hold the password. */
+    private val USER_INFO = Regex("""://[^@/\s]*@""")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val shared = MutableStateFlow<Map<Key, SharedFlow<CameraFrame>>>(emptyMap())
 
@@ -73,7 +75,7 @@ object CameraFrames {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                emit(CameraFrame.Problem(e.message ?: "Stream error"))
+                emit(CameraFrame.Problem(e.message?.replace(USER_INFO, "://") ?: "Stream error"))
             }
             delay(if (k.mode == CameraStreamKind.MJPEG) 3_000 else 1_000)
         }

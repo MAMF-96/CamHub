@@ -42,7 +42,14 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the guard is doing with one camera right now. */
-data class GuardStatus(val motionClip: Boolean = false, val timedClip: Boolean = false, val problem: String? = null)
+data class GuardStatus(
+    val motionClip: Boolean = false,
+    val timedClip: Boolean = false,
+    /** Why something could not be saved. */
+    val problem: String? = null,
+    /** Why there is no picture at the moment. */
+    val noPicture: String? = null,
+)
 
 /**
  * Watches cameras without anybody looking: motion alerts with a clip, recording at set hours, time-lapse, and deleting
@@ -81,7 +88,7 @@ class CameraGuard(
             val jobs = HashMap<String, Job>()
             watched.collect { ids ->
                 (jobs.keys - ids).forEach { id -> jobs.remove(id)?.cancelAndJoin(); _status.update { it - id } }
-                (ids - jobs.keys).forEach { id -> jobs[id] = scope.launch { Watcher(id).run() } }
+                (ids - jobs.keys).forEach { id -> jobs[id] = scope.launch { watch(id) } }
             }
         }
         // A time-lapse switched off, or whose camera was removed (maybe while the app was closed), becomes a video.
@@ -98,6 +105,11 @@ class CameraGuard(
     suspend fun finishTimelapse(id: String): Result<SavedMedia>? = lapses.finish(id)?.onFailure { problem(id, it) }
 
     private fun problem(id: String, e: Throwable?) = _status.update { it + (id to (it[id] ?: GuardStatus()).copy(problem = e?.let { x -> x.message ?: x::class.simpleName })) }
+
+    /** An error (out of memory, a picture the codec chokes on…) must neither end the app nor the watching. */
+    private suspend fun watch(id: String) {
+        while (true) { runCatchingCancellable { Watcher(id).run() }.onFailure { problem(id, it) }; delay(5_000) }
+    }
 
     private suspend fun deleteOld() = runCatchingCancellable {
         val s = store.settings.value
@@ -138,7 +150,9 @@ class CameraGuard(
                     .distinctUntilChanged { a, b -> a?.isOnline == b?.isOnline && a?.name == b?.name && a?.streamUrl == b?.streamUrl && a?.snapshotUrl == b?.snapshotUrl && a?.streamKind == b?.streamKind }
                     .collectLatest { d ->
                         name = d?.name ?: name
-                        d?.takeIf { it.isOnline }?.let(frames)?.collect { f -> if (f is CameraFrame.Picture) inbox.trySend(Shot(f.jpeg, currentTimeMillis())) }
+                        d?.takeIf { it.isOnline }?.let(frames)?.collect { f ->
+                            when (f) { is CameraFrame.Picture -> { inbox.trySend(Shot(f.jpeg, currentTimeMillis())); noPicture(null) }; is CameraFrame.Problem -> noPicture(f.message) }
+                        }
                     }
             }
             try {
@@ -149,6 +163,8 @@ class CameraGuard(
                 close(timedClip); timedClip = null
             }
         }
+
+        private fun noPicture(why: String?) = _status.update { m -> val old = m[id] ?: GuardStatus(); if (old.noPicture == why) m else m + (id to old.copy(noPicture = why)) }
 
         private suspend fun step(shot: Shot?) {
             val cfg = store.settings.value.cameras[id] ?: return

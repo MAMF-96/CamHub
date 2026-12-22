@@ -106,5 +106,11 @@ class GuardTest {
             s.truncate(good + cut)
             assertContentEquals(whole, write(s, 5..9, true).file(), "cut $cut")
         }
+        for (junk in listOf(ByteArray(100), ByteArray(100) { -1 })) {
+            val s = MemoryAppendStore()
+            write(s, 0..4, false)
+            s.append(junk)
+            assertContentEquals(whole, write(s, 5..9, true).file(), "junk ${junk[0]}")
+        }
     }
 }

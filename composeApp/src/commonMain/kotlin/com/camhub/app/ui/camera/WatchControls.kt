@@ -98,6 +98,7 @@ fun WatchControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onNotice
                 (if (arabic) "تسجيل مجدول" else "timed recording").takeIf { status?.timedClip == true },
             )
             if (now.isNotEmpty()) Text((if (arabic) "الآن: " else "Now: ") + now.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            status?.noPicture?.let { Text((if (arabic) "لا صورة من الكاميرا: " else "No picture from the camera: ") + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             status?.problem?.let { Text((if (arabic) "تعذّر الحفظ: " else "Couldn't save: ") + it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
         }
     }

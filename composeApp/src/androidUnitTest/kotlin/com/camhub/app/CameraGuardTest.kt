@@ -160,4 +160,12 @@ class CameraGuardTest {
         assertTrue(readers.all { it.await().single() is CameraFrame.Picture })
         assertEquals(1, asked)
     }
+
+    @Test
+    fun errorsDoNotShowThePassword() = runBlocking {
+        val http = HttpClient(MockEngine { error("Timeout [url=http://admin:secret@x/s.jpg]") })
+        val d = cam.copy(streamUrl = null, streamKind = CameraStreamKind.SNAPSHOT, snapshotUrl = "http://x/s.jpg", ipAddress = "x")
+        val p = CameraFrames.of(http, d, CameraStreamKind.SNAPSHOT).first() as CameraFrame.Problem
+        assertEquals("Timeout [url=http://x/s.jpg]", p.message)
+    }
 }
