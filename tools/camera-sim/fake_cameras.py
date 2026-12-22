@@ -31,7 +31,8 @@ try:
         d.text((10, 10), "CamHub cam #%d %s" % (n, time.strftime("%H:%M:%S")), fill=(255, 255, 255))
         b = io.BytesIO(); img.save(b, "JPEG", quality=70); return b.getvalue()
 except Exception:
-    def jpeg(n): return TINY_JPEG
+    # A comment segment with the frame number: frames differ, as from a real camera.
+    def jpeg(n): return TINY_JPEG[:2] + b"\xff\xfe\x00\x06" + struct.pack(">I", n & 0xFFFFFFFF) + TINY_JPEG[2:]
 
 ONVIF_NS = 'xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema"'
 def soap(body): return ('<?xml version="1.0" encoding="UTF-8"?><s:Envelope %s><s:Body>%s</s:Body></s:Envelope>' % (ONVIF_NS, body)).encode()
