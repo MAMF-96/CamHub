@@ -53,7 +53,7 @@ class DeviceSmokeTest {
     }
 
     /** Fields in the dialog, top to bottom: name, host, port, then what the camera kind needs. */
-    private fun addCamera(kind: String, name: String, vararg more: Pair<Int, String>) {
+    private fun addCamera(kind: String, name: String, vararg more: Pair<Int, String>, check: () -> Unit = {}) {
         text("Add camera").click()
         text(kind).click()
         text("Save & connect")
@@ -62,6 +62,7 @@ class DeviceSmokeTest {
         field(1).text = "10.0.2.2"
         more.forEach { (i, v) -> field(i).text = v }
         screenshot("add_$name")
+        check()
         text("Save & connect").click()
         assertTrue(device.wait(Until.gone(By.text("Save & connect")), 10_000), "dialog closes")
     }
@@ -72,6 +73,40 @@ class DeviceSmokeTest {
             device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.DOWN, 0.6f)
         }
         return find(sel, what, 3_000)
+    }
+
+    private fun shell(cmd: String) = device.executeShellCommand(cmd)
+
+    /** Pan/tilt; motion alert and time-lapse with the app off the screen. */
+    private fun watchesInTheBackground() {
+        text("Porch").click()
+        scrollTo(By.text("Door"), "saved position").click()
+        screenshot("pan_tilt")
+        scrollTo(By.text("Motion alerts"), "Motion alerts").click()
+        scrollTo(By.text("Time-lapse"), "Time-lapse").click()
+        scrollTo(By.text("5 s"), "5 s").click()
+        scrollTo(By.text("Save now"), "Save now")
+        startsWith("Now: ")
+        screenshot("watching")
+        device.pressHome()
+        assertTrue(shell("dumpsys activity services ${context.packageName}").let { "WatchService" in it && "isForeground=true" in it }, "service in the foreground")
+        Thread.sleep(20_000)
+        device.openNotification()
+        startsWith("Motion: Porch")
+        screenshot("motion_alert")
+        device.pressBack()
+        launch()
+        text("Porch", 40_000).click()
+        scrollTo(By.text("Save now"), "Save now").click()
+        startsWith("Time-lapse saved")
+        screenshot("timelapse_saved")
+        scrollTo(By.text("Time-lapse"), "Time-lapse").click()
+        // Up again: the list is at its end.
+        repeat(3) { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(Direction.UP, 0.4f) }
+        scrollTo(By.text("Motion alerts"), "Motion alerts").click()
+        Thread.sleep(3_000)
+        assertTrue("WatchService" !in shell("dumpsys activity services ${context.packageName}"), "nothing left to watch: the service ends")
+        find(By.desc("Back"), "Back").click()
     }
 
     @Test
@@ -94,9 +129,13 @@ class DeviceSmokeTest {
         startsWith("Stop ").click()
         startsWith("Video saved")
         screenshot("ip_recorded")
+        text("Night boost").click()
+        text("Boost off")
+        screenshot("night_boost")
         find(By.desc("Back"), "Back").click()
+        watchesInTheBackground()
 
-        addCamera("V720 camera (AP)", "Pocket")
+        addCamera("V720 camera (AP)", "Pocket") { text("Join camera Wi-Fi") }
         text("V720", 40_000)
         text("Pocket").click()
         text("Fullscreen")
@@ -118,6 +157,8 @@ class DeviceSmokeTest {
         screenshot("media")
 
         text("Settings").click()
+        scrollTo(By.text("Date and time stamp"), "stamp setting")
+        screenshot("recording_settings")
         scrollTo(By.text("العربية"), "Arabic").click()
         text("الكاميرات").click()
         screenshot("arabic")
