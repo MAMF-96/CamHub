@@ -121,6 +121,30 @@ class AviWriterTest {
     }
 
     @Test
+    fun missingSoundBecomesSilence() {
+        val w = AviMjpegWriter(MemoryAppendStore(), withAudio = true)
+        w.addVideoFrame(jpeg(320, 240, 50), 10_000)
+        w.addAudio(ShortArray(800) { 1 }, 10_100)
+        w.addAudio(ShortArray(800) { 1 }, 10_350) // 150 ms late: only jitter
+        w.addAudio(ShortArray(800) { 1 }, 13_000) // the network was gone
+        w.addVideoFrame(jpeg(320, 240, 50), 13_000)
+        var avi = ByteArray(0)
+        w.finish { b, o, n -> avi += b.copyOfRange(o, o + n) }
+        val top = walk(avi, 12, avi.size)
+        assertEquals(3L * 8000, u32(avi, top[0].children[2].children[0].start + 32), "as long as the video")
+    }
+
+    @Test
+    fun aSilentMicrophoneLeavesNoTrack() {
+        val w = AviMjpegWriter(MemoryAppendStore(), withAudio = true)
+        repeat(3) { w.addVideoFrame(jpeg(320, 240, 50), it * 250L) }
+        var avi = ByteArray(0)
+        w.finish { b, o, n -> avi += b.copyOfRange(o, o + n) }
+        val top = walk(avi, 12, avi.size)
+        assertEquals(1L, u32(avi, top[0].children[0].start + 24)); assertEquals(2, top[0].children.size)
+    }
+
+    @Test
     fun captureNamesAreFileSystemSafe() {
         assertEquals("CamHub_Nax_Cam_1_20260105-163600.jpg", captureFileName("Nax Cam/1", "20260105-163600", "jpg"))
         assertEquals("CamHub_camera_x.avi", captureFileName("???", "x", "avi"))

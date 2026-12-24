@@ -154,7 +154,15 @@ class CameraSimLiveTest {
                     val ziot = camera(IntegrationKind.ZIOT, "Ziot $port", port)
                     assertEquals("rtsp://127.0.0.1:$port/webcam", ziot.streamUrl)
                     assertEquals(CameraStreamKind.MJPEG, ziot.streamKind)
+                    assertEquals(true, ziot.hasAudio)
+                    val heard = java.util.concurrent.ConcurrentLinkedQueue<ShortArray>()
+                    val listening = scope.launch { CameraFrames.sounds(ziot)!!.collect { heard += it } }
                     val pictures = withTimeout(20_000) { mjpegFrames(http, ziot.streamUrl!!).take(12).toList() }.map { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    listening.cancel()
+                    val tone = heard.flatMap { it.toList() }
+                    assertTrue(tone.size > 6_000, "Z-IoT sound on $port: ${tone.size} samples")
+                    assertTrue(tone.max() in 7_700..8_300 && tone.min() in -8_300..-7_700, "Z-IoT loudness ${tone.min()}..${tone.max()}")
+                    assertEquals(400.0, tone.zipWithNext().count { (a, b) -> a < 0 && b >= 0 } * 8000.0 / tone.size, 20.0, "Z-IoT pitch")
                     assertTrue(pictures.all { it.width == 320 && it.height == 240 }, "Z-IoT size")
                     // Red or blue all the way down: headers and restart markers were rebuilt right.
                     pictures.forEach { b ->

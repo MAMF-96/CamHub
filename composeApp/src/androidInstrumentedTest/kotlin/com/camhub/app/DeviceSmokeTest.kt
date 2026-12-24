@@ -169,6 +169,11 @@ class DeviceSmokeTest {
         screenshot("v720_camera")
         tap { text("Night IR") }
         tap { text("Day (color)") }
+        scrollTo(By.text("Rotate"), "Rotate")
+        tap { text("Turn off") }
+        text("Power off")
+        screenshot("v720_turn_off")
+        tap { text("Cancel") }
         scrollTo(By.text("Flip image"), "Flip image")
         Thread.sleep(1_500)
         screenshot("v720_controls")
@@ -187,6 +192,23 @@ class DeviceSmokeTest {
         tap { startsWith("Photo") }
         startsWith("Photo saved")
         screenshot("ziot_camera")
+        tap { text("Listen") }
+        repeat(2) { tap { text("Rotate") } }
+        tap { text("Record") }
+        startsWith("Stop ")
+        Thread.sleep(3_000)
+        tap { startsWith("Stop ") }
+        startsWith("Video saved")
+        screenshot("ziot_turned_with_sound")
+        // Off in the app, and on again with the switch.
+        tap { text("Turn off") }
+        text("Stop in app")
+        screenshot("turn_off")
+        tap { text("Stop in app") }
+        text("Add camera")
+        tap { scrollTo(By.checkable(true).checked(false), "switch of the paused camera") }
+        tap { text("Mini", 40_000) }
+        text("Listen")
         tap { find(By.desc("Back"), "Back") }
 
         tap { text("Media") }

@@ -64,6 +64,8 @@ jobs:
 
   ios:
     name: iOS
+    # On hold: only when started by hand (Actions tab, Run workflow).
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15-intel
     timeout-minutes: 90
     steps:

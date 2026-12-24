@@ -19,6 +19,15 @@ enum class CameraStreamKind { MJPEG, SNAPSHOT, RTSP, HLS, /** Naxclow V720 raw-T
 @Serializable
 enum class CameraAction { IR_ON, IR_OFF, FLIP_ON, FLIP_OFF, REBOOT }
 
+/** How the user wants a camera's picture turned: [turn] degrees clockwise (0, 90, 180, 270), then mirrored left to right. */
+@Serializable
+data class PictureLook(val turn: Int = 0, val mirror: Boolean = false) {
+    val plain: Boolean get() = turn == 0 && !mirror
+    val sideways: Boolean get() = turn % 180 != 0
+    /** A quarter clockwise as seen on the screen, mirrored or not. */
+    fun turned() = copy(turn = (turn + if (mirror) 270 else 90) % 360)
+}
+
 /** One camera. Field names match HomeCore's `SmartDevice` so fixes port across. */
 @Serializable
 data class SmartDevice(
@@ -42,6 +51,8 @@ data class SmartDevice(
     val imageFlipped: Boolean? = null,
     val firmwareVersion: String? = null,
     val model: String? = null,
+    /** Done by the app, on the screen and in what it saves; the camera knows nothing of it. */
+    val look: PictureLook = PictureLook(),
 ) {
     fun displayName(arabic: Boolean) = if (arabic) nameAr else name
 }

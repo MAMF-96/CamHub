@@ -12,9 +12,11 @@ import com.camhub.app.media.TempMediaFile
 import com.camhub.app.media.captureFileName
 import com.camhub.app.media.captureStamp
 import com.camhub.app.media.dateStamp
+import com.camhub.app.media.finishedJpeg
 import com.camhub.app.media.localTime
 import com.camhub.app.media.saveAvi
 import com.camhub.app.model.IntegrationConfig
+import com.camhub.app.model.PictureLook
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.SystemNotifier
 import com.camhub.app.platform.currentTimeMillis
@@ -63,6 +65,8 @@ class CameraGuard(
     private val configs: StateFlow<List<IntegrationConfig>>,
     /** Pictures of a camera, or null when it has none to watch. */
     private val frames: (SmartDevice) -> Flow<CameraFrame>?,
+    /** Microphone of a camera, or null when it has none. */
+    private val sounds: (SmartDevice) -> Flow<ShortArray>? = { null },
     private val notifier: SystemNotifier,
     private val arabic: () -> Boolean,
     private val times: GuardTimes = GuardTimes(),
@@ -111,27 +115,31 @@ class CameraGuard(
         while (true) { runCatchingCancellable { Watcher(id).run() }.onFailure { problem(id, it) }; delay(5_000) }
     }
 
+    private fun lookOf(id: String) = cameras.value.firstOrNull { it.id == id }?.look ?: PictureLook()
+
     private suspend fun deleteOld() = runCatchingCancellable {
         val s = store.settings.value
         if (s.keepDays > 0 || s.keepGb > 0) expiredRecordings(MediaLibrary.list(), currentTimeMillis(), s.keepDays, s.keepGb).forEach { MediaLibrary.delete(it) }
     }
 
-    private inner class Shot(val jpeg: ByteArray, val at: Long) {
+    private sealed interface Event { val at: Long }
+    private class Sound(val pcm: ShortArray, override val at: Long) : Event
+    private inner class Shot(val jpeg: ByteArray, override val at: Long, val look: PictureLook) : Event {
         /** As it goes into a video; drawn once however many videos take it, and not at all when none does. */
-        val stamped: ByteArray by lazy { if (store.settings.value.stamp) JpegTools.stamp(jpeg, dateStamp(at)) else jpeg }
+        val stamped: ByteArray by lazy { finishedJpeg(jpeg, look, at.takeIf { store.settings.value.stamp }) }
     }
 
     private class Clip(val fileName: String, val startedAt: Long) {
         private val temp: TempMediaFile = MediaSaver.newTempFile()
-        private val writer = AviMjpegWriter(temp, withAudio = false)
+        private val writer = AviMjpegWriter(temp, withAudio = true)
         val full: Boolean get() = writer.bytesWritten > AviMjpegWriter.MAX_BYTES
-        fun add(s: Shot) = writer.addVideoFrame(s.stamped, s.at)
+        fun add(e: Event) = when (e) { is Shot -> writer.addVideoFrame(e.stamped, e.at); is Sound -> writer.addAudio(e.pcm, e.at) }
         suspend fun save(): Result<SavedMedia> = try { runCatchingCancellable { MediaSaver.saveAvi(fileName, writer) } } finally { temp.delete() }
     }
 
     private inner class Watcher(private val id: String) {
         private val detector = MotionDetector()
-        private val before = ArrayDeque<Shot>()
+        private val before = ArrayDeque<Event>()
         private var motionClip: Clip? = null
         private var timedClip: Clip? = null
         private var lastKept = 0L
@@ -142,18 +150,22 @@ class CameraGuard(
         /** After a failed write (disk full…): no new video before this time. */
         private var retryAt = 0L
         private var name = "camera"
+        private var look: PictureLook? = null
 
         suspend fun run() = coroutineScope {
-            val inbox = Channel<Shot>(32, BufferOverflow.DROP_OLDEST)
+            val inbox = Channel<Event>(128, BufferOverflow.DROP_OLDEST)
             launch {
                 cameras.map { l -> l.firstOrNull { it.id == id } }
-                    .distinctUntilChanged { a, b -> a?.isOnline == b?.isOnline && a?.name == b?.name && a?.streamUrl == b?.streamUrl && a?.snapshotUrl == b?.snapshotUrl && a?.streamKind == b?.streamKind }
-                    .collectLatest { d ->
+                    .distinctUntilChanged { a, b -> a?.isOnline == b?.isOnline && a?.name == b?.name && a?.streamUrl == b?.streamUrl && a?.snapshotUrl == b?.snapshotUrl && a?.streamKind == b?.streamKind && a?.hasAudio == b?.hasAudio }
+                    .collectLatest { d -> coroutineScope {
                         name = d?.name ?: name
-                        d?.takeIf { it.isOnline }?.let(frames)?.collect { f ->
-                            when (f) { is CameraFrame.Picture -> { inbox.trySend(Shot(f.jpeg, currentTimeMillis())); noPicture(null) }; is CameraFrame.Problem -> noPicture(f.message) }
+                        val on = d?.takeIf { it.isOnline } ?: return@coroutineScope
+                        val pictures = frames(on) ?: return@coroutineScope
+                        launch { sounds(on)?.collect { if (store.settings.value.sound) inbox.trySend(Sound(it, currentTimeMillis())) } }
+                        pictures.collect { f ->
+                            when (f) { is CameraFrame.Picture -> { inbox.trySend(Shot(f.jpeg, currentTimeMillis(), lookOf(id))); noPicture(null) }; is CameraFrame.Problem -> noPicture(f.message) }
                         }
-                    }
+                    } }
             }
             try {
                 // The timeout ends clips on time when the camera went away.
@@ -166,9 +178,24 @@ class CameraGuard(
 
         private fun noPicture(why: String?) = _status.update { m -> val old = m[id] ?: GuardStatus(); if (old.noPicture == why) m else m + (id to old.copy(noPicture = why)) }
 
-        private suspend fun step(shot: Shot?) {
+        private suspend fun step(event: Event?) {
+            val shot = event as? Shot
             val cfg = store.settings.value.cameras[id] ?: return
             val now = currentTimeMillis()
+            if (event is Sound) {
+                motionClip = write(motionClip, event)
+                timedClip = write(timedClip, event)
+                if (cfg.motion) { before.addLast(event); forgetOld(now) }
+            }
+            if (shot != null && look != shot.look) {
+                // Turned meanwhile: one video cannot hold pictures of two shapes.
+                if (look != null) {
+                    close(motionClip); motionClip = null
+                    close(timedClip); timedClip = null
+                    before.clear()
+                }
+                look = shot.look
+            }
             if (shot != null && now - lastKept >= KEEP_EVERY_MS) {
                 lastKept = now
                 if (cfg.motion && now - lastLook >= LOOK_EVERY_MS) {
@@ -180,10 +207,10 @@ class CameraGuard(
                 motionClip = write(motionClip, shot)
                 timedClip = write(timedClip, shot)
                 before.addLast(shot)
-                while (before.isNotEmpty() && now - before.first().at > times.beforeMotionMs) before.removeFirst()
+                forgetOld(now)
                 if (cfg.timelapse && now - lastLapse >= cfg.timelapseSeconds * 1000L && now >= retryAt) {
                     lastLapse = now
-                    lapses.add(id, name, shot.stamped, now).onFailure { retryAt = now + RETRY_MS; problem(id, it) }
+                    lapses.add(id, name, shot.look, shot.stamped, now).onFailure { retryAt = now + RETRY_MS; problem(id, it) }
                 }
             }
             motionClip?.let { if (!cfg.motion || it.full || now - lastMotion > times.afterMotionMs || now - it.startedAt > times.longestMotionMs) { close(it); motionClip = null } }
@@ -194,6 +221,8 @@ class CameraGuard(
                 if (new == m[id]) m else m + (id to new)
             }
         }
+
+        private fun forgetOld(now: Long) { while (before.isNotEmpty() && now - before.first().at > times.beforeMotionMs) before.removeFirst() }
 
         private fun motionStarted(shot: Shot, now: Long) {
             if (now >= retryAt) motionClip = open(AutoKind.MOTION, now)
@@ -208,10 +237,10 @@ class CameraGuard(
         private fun open(kind: AutoKind, now: Long): Clip? = runCatching { Clip(captureFileName(name, captureStamp(now) + "-" + kind.tag, "avi"), now) }
             .onFailure { retryAt = now + RETRY_MS; problem(id, it) }.getOrNull()
 
-        /** Adds [shot]; on a write error saves what is there and gives up on the clip. */
-        private fun write(clip: Clip?, shot: Shot): Clip? {
+        /** Adds [e]; on a write error saves what is there and gives up on the clip. */
+        private fun write(clip: Clip?, e: Event): Clip? {
             if (clip == null) return null
-            return runCatching { clip.add(shot); clip }.getOrElse { retryAt = shot.at + RETRY_MS; problem(id, it); close(clip); null }
+            return runCatching { clip.add(e); clip }.getOrElse { retryAt = e.at + RETRY_MS; problem(id, it); close(clip); null }
         }
 
         /** Saving a long clip takes seconds: done on the side, so no picture is missed and a stopped watcher still saves. */
@@ -253,10 +282,10 @@ internal class LapseRecorder(private val store: GuardStore) {
         Open(f, AviMjpegWriter(f, withAudio = false).apply { resume(FRAME_MS) })
     }
 
-    suspend fun add(id: String, camera: String, jpeg: ByteArray, now: Long): Result<Unit> = lock.withLock {
+    suspend fun add(id: String, camera: String, look: PictureLook, jpeg: ByteArray, now: Long): Result<Unit> = lock.withLock {
         runCatchingCancellable {
-            store.lapses[id]?.let { if (localTime(it.startedMs).date != localTime(now).date || file(id).writer.bytesWritten > AviMjpegWriter.MAX_BYTES) save(id) }
-            if (id !in store.lapses) store.lapses += id to OpenLapse(camera, now)
+            store.lapses[id]?.let { if (it.look != look || localTime(it.startedMs).date != localTime(now).date || file(id).writer.bytesWritten > AviMjpegWriter.MAX_BYTES) save(id) }
+            if (id !in store.lapses) store.lapses += id to OpenLapse(camera, now, look)
             file(id).writer.run { addVideoFrame(jpeg, videoFrames * FRAME_MS) }
         }
     }

@@ -66,6 +66,7 @@ class AppContainer(
         cameras = hub.cameras,
         configs = cameraConfigs,
         frames = { d -> d.watchMode()?.let { CameraFrames.of(lanHttpClient, d, it) } },
+        sounds = CameraFrames::sounds,
         notifier = systemNotifier,
         arabic = { preferences.languageCode.value == "ar" },
     )

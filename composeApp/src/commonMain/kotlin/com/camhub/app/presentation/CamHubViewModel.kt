@@ -9,7 +9,11 @@ import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.integration.camera.pv.PvCameras
 import com.camhub.app.model.DeviceCommand
 import com.camhub.app.model.IntegrationConfig
+import com.camhub.app.model.PictureLook
 import com.camhub.app.model.RoomId
+import com.camhub.app.integration.camera.runCatchingCancellable
+import com.camhub.app.integration.camera.v720.V720Commands
+import com.camhub.app.integration.camera.v720.V720Streams
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.ui.camera.pvNoticeText
 import com.camhub.app.ui.cameras.normalizeGridColumns
@@ -117,6 +121,7 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     val guardStatus = c.guard.status
     /** Date and time go on photos and videos. */
     val stampCaptures: Boolean get() = guardSettings.value.stamp
+    val soundInVideos: Boolean get() = guardSettings.value.sound
     fun updateGuard(f: (GuardSettings) -> GuardSettings) = c.guardStore.update(f)
     fun updateWatch(id: String, f: (CameraWatch) -> CameraWatch) {
         c.guardStore.updateCamera(id, f)
@@ -139,6 +144,13 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     fun updateDevice(id: String, name: String?, room: RoomId?) = viewModelScope.launch {
         hub.updateDevice(id, name, room).onSuccess { haptics.success() }.onFailure(::fail)
     }
+
+    /** V720 only. */
+    fun powerOff(id: String) = viewModelScope.launch {
+        runCatchingCancellable { (V720Streams.get(id) ?: error(if (isArabic) "الكاميرا غير متصلة" else "Camera not connected")).command(V720Commands.powerOff()) }
+            .onSuccess { notify(if (isArabic) "أُرسل أمر الإطفاء" else "Power-off sent") }.onFailure(::fail)
+    }
+    fun setLook(id: String, look: PictureLook) { haptics.tick(); hub.setLook(id, look) }
 
     fun setLanguage(code: String) = prefs.setLanguageCode(code)
     fun setDarkTheme(dark: Boolean) = prefs.setDarkTheme(dark)

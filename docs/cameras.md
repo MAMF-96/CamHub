@@ -30,9 +30,15 @@ ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (prot
 | Cameras | Every camera with a picture stream or snapshots. Not RTSP-only cameras (PV) |
 | Android | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
 | iOS | Only while the app is open: iOS gives apps no lasting background time |
-| Files | AVI, up to 5 pictures a second, no sound. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
+| Files | AVI, up to 5 pictures a second, with sound from V720 and Z-IoT cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
 
 Night boost changes only what is shown, not what is saved.
+
+## Turning the picture, turning a camera off
+
+**Rotate** and **Mirror** on the camera page are kept per camera and also apply to photos, recordings, alerts and time-lapses made afterwards. The app does the turning; files the camera writes to its own SD card stay as they are. Turning the picture while automatic recording runs starts a new video.
+
+**Turn off** offers "Stop in app" (no picture, recording or alerts on this phone; the switch on the Cameras page brings the camera back) and, for V720 only, "Power off" (experimental command 224; the camera has to be switched on by hand). No other supported camera has a known command that switches it off.
 
 ## V720 (AP mode)
 
@@ -54,7 +60,7 @@ Talk-back caveat: the official app picks a capability profile from the first two
 
 ## Z-IoT (AP mode)
 
-Join the camera's hotspot (`ZIOTA_…`), then add a Z-IoT camera and keep the default address. The app reads RTSP motion-JPEG from `rtsp://192.168.1.1:7070/webcam`: live view, photos, recording, motion and time-lapse on Android and iOS. No sound.
+Join the camera's hotspot (`ZIOTA_…`), then add a Z-IoT camera and keep the default address. The app reads RTSP motion-JPEG from `rtsp://192.168.1.1:7070/webcam`: live view, photos, recording, motion and time-lapse. Sound (G.711, 8 kHz) comes over the same connection; if a camera gives no picture once sound is asked for, the app goes on without sound.
 
 - Never tried on a real camera. The address comes from [one user's report](https://github.com/DavidVentura/cam-reverse/issues/66); [another project](https://github.com/mauriciobc/ziot-rtp-bridge) found port 7070 open but silent on its units, so some models may not work.
 - On home Wi-Fi these cameras close the port and only talk to the maker's cloud. Not supported.

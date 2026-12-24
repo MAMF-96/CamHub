@@ -7,6 +7,7 @@ import com.camhub.app.model.DeviceCommand
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.IntegrationHealth
 import com.camhub.app.model.IntegrationKind
+import com.camhub.app.model.PictureLook
 import com.camhub.app.model.RoomId
 import com.camhub.app.storage.PreferencesStorage
 import io.ktor.client.HttpClient
@@ -75,6 +76,7 @@ class CameraHubTest {
         assertNotEquals(cfg.id, first.addIntegration(snapshotCam()).id)
         first.updateDevice("${cfg.id}:camera", "Porch", RoomId.KITCHEN).getOrThrow()
         first.updateDevice("${cfg.id}:camera", " ", null).getOrThrow() // blank / null keep the current values
+        first.setLook("${cfg.id}:camera", PictureLook().turned().copy(mirror = true).turned())
 
         val second = scope.hub(prefs, logger)
         assertEquals(cfg, second.integrations.value.first().config)
@@ -83,6 +85,7 @@ class CameraHubTest {
         assertEquals("Porch", cam.name)
         assertEquals("Porch", cam.nameAr)
         assertEquals(RoomId.KITCHEN, cam.room)
+        assertEquals(PictureLook(turn = 0, mirror = true), cam.look, "a quarter forward, and mirrored: forward again is back")
         second.disconnect()
         assertFalse(logger.entries.value.any { "s3cret" in it.summary || "s3cret" in it.payload.orEmpty() })
     }

@@ -31,7 +31,8 @@ JDK 17+ (CI uses 21) and the Android SDK (platform 35).
 ```
 
 iOS needs a Mac with Xcode: see [packaging/ios/README.md](packaging/ios/README.md).
-Every push also builds the APK and an unsigned `.ipa` (Actions tab, Artifacts).
+Every push also builds the APK (Actions tab, Artifacts). The iOS build is on hold since 1.2.0 and only runs when started by hand;
+what came after 1.2.0 is made and tested for Android only.
 
 ## Test
 

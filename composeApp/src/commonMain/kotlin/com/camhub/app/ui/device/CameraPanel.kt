@@ -30,6 +30,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.FiberManualRecord
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -180,12 +183,12 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
     val native = d.streamKind == CameraStreamKind.RTSP || d.streamKind == CameraStreamKind.HLS
     val v720 = d.streamKind == CameraStreamKind.V720
     val pvCam by remember(d.id) { PvCameras.observe(d.id) }.collectAsState(PvCameras.get(d.id))
-    val canListen = (native && nativeVideoSupported && d.hasAudio != false) || (v720 && pcmPlaybackSupported)
     // One picture source for the inline view AND the fullscreen dialog (V720 / MJPEG / snapshots): opening fullscreen
     // reuses it instead of tearing the stream down and re-subscribing — that hand-over is what left fullscreen spinning.
     // Half-duplex talk-back: the camera's own audio is muted while the mic button is held.
     val talk = rememberTalkController(d.id)
     val feed = rememberCameraFeed(d, muted || talk.talking)
+    val canListen = (native && nativeVideoSupported && d.hasAudio != false) || (feed?.audio != null && pcmPlaybackSupported)
     val talkIssue = talk.issue
     LaunchedEffect(talkIssue) { if (talkIssue != null) talk.issueText(arabic)?.let { notice = CaptureNotice(it, isError = true) } }
     val recorder = remember(d.id) { CameraRecorder() }
@@ -210,7 +213,7 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
         val f = feed ?: return
         // stop() runs on captureScope so leaving the screen mid-save can't cancel it half-way.
         if (recorder.recording) scope.launch { notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, recordingText) }
-        else recorder.start(f, name, vm.stampCaptures) { r -> notice = r.toNotice(arabic, recordingText) }
+        else recorder.start(f, name, vm.stampCaptures, vm.soundInVideos) { r -> notice = r.toNotice(arabic, recordingText) }
     }
 
     @Composable
@@ -283,6 +286,17 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
                 else if (arabic) "تسجيل" else "Record",
             )
         }
+        FilledTonalButton(onClick = { vm.setLook(d.id, d.look.turned()) }) {
+            Icon(Icons.Rounded.Rotate90DegreesCw, null, Modifier.size(18.dp), tint = if (d.look.turn != 0) HomeColors.Amber else LocalContentColor.current)
+            Spacer(Modifier.width(6.dp))
+            Text(if (arabic) "تدوير" else "Rotate")
+        }
+        FilledTonalButton(onClick = { vm.setLook(d.id, d.look.copy(mirror = !d.look.mirror)) }) {
+            Icon(Icons.Rounded.Flip, null, Modifier.size(18.dp), tint = if (d.look.mirror) HomeColors.Amber else LocalContentColor.current)
+            Spacer(Modifier.width(6.dp))
+            Text(if (arabic) "مرآة" else "Mirror")
+        }
+        TurnOffButton(d, vm, arabic)
     }
     if (v720) V720DayNight(d, vm, arabic)
     // The buttons further down answer up here: scroll to it, or it would go unseen.
@@ -311,6 +325,43 @@ private fun CameraControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean)
             if (native && !nativeVideoSupported) (if (arabic) "البث المباشر RTSP متاح على أندرويد؛ هنا تُعرض لقطات." else "RTSP live view plays on Android; this platform shows snapshots.") else null,
         ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
+}
+
+/** Powers a V720 off; every other camera can only be let go by the app: no network command switches it off. */
+@Composable
+private fun TurnOffButton(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean) {
+    var asking by remember(d.id) { mutableStateOf(false) }
+    FilledTonalButton(onClick = { asking = true }) {
+        Icon(Icons.Rounded.PowerSettingsNew, null, Modifier.size(18.dp), tint = HomeColors.Coral)
+        Spacer(Modifier.width(6.dp))
+        Text(if (arabic) "إيقاف الكاميرا" else "Turn off")
+    }
+    if (!asking) return
+    val v720 = d.streamKind == CameraStreamKind.V720
+    // One server can bring several cameras; they stop together.
+    val together = vm.cameras.collectAsState().value.filter { it.id != d.id && it.id.substringBefore(':') == d.id.substringBefore(':') }.joinToString { it.displayName(arabic) }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { asking = false },
+        title = { Text(if (arabic) "إيقاف «${d.displayName(arabic)}»؟" else "Turn off “${d.displayName(arabic)}”?") },
+        text = {
+            Text(
+                (if (!v720) (if (arabic) "لا يمكن إطفاء هذه الكاميرا عن بُعد؛ افصل عنها الكهرباء لتنطفئ.\n\n" else "This camera can't be powered off over the network; unplug it for that.\n\n")
+                else if (arabic) "«إطفاء الكاميرا»: تنطفئ حتى تشغّلها بيدك.\n\n" else "Power off: the camera shuts down until you switch it on by hand.\n\n") +
+                    (if (arabic) "«إيقاف في التطبيق»: لا بث ولا تسجيل ولا تنبيهات من هذا الجهاز. للتشغيل من جديد استخدم المفتاح في صفحة الكاميرات."
+                    else "Stop in app: no picture, recording or alerts on this phone. Turn it on again with the switch on the Cameras page.") +
+                    if (together.isEmpty()) "" else if (arabic) "\n\nتتوقف معها: $together" else "\n\nStops with it: $together",
+            )
+        },
+        confirmButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                if (v720) com.camhub.app.ui.components.TextButton(enabled = d.isOnline, onClick = { asking = false; vm.powerOff(d.id) }) {
+                    Text(if (arabic) "إطفاء الكاميرا" else "Power off", color = MaterialTheme.colorScheme.error)
+                }
+                com.camhub.app.ui.components.TextButton(onClick = { asking = false; vm.setIntegrationEnabled(d.id.substringBefore(':'), false) }) { Text(if (arabic) "إيقاف في التطبيق" else "Stop in app") }
+            }
+        },
+        dismissButton = { com.camhub.app.ui.components.TextButton(onClick = { asking = false }) { Text(if (arabic) "إلغاء" else "Cancel") } },
+    )
 }
 
 /** Runs a PV camera command, reporting failures (and optional success text) in the panel's notice bar. */

@@ -4,6 +4,8 @@ import com.camhub.app.integration.camera.feedMode
 import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.integration.camera.CameraFrame
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
@@ -18,6 +20,7 @@ import com.camhub.app.integration.camera.v720.ALaw
 import com.camhub.app.integration.camera.v720.V720Stream
 import com.camhub.app.integration.camera.v720.V720Streams
 import com.camhub.app.model.CameraStreamKind
+import com.camhub.app.model.PictureLook
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.currentTimeMillis
 import com.camhub.app.ui.strings.LocalStrings
@@ -48,15 +51,16 @@ class CameraFeed internal constructor(val kind: CameraStreamKind) {
     val jpegs: SharedFlow<ByteArray> = jpegFlow.asSharedFlow()
     /** V720 camera's media + SD card while connected. */
     var v720: V720Stream? = null; internal set
-    /** Microphone PCM (8 kHz mono) where the camera has one in-process (V720). */
-    val audio: Flow<ShortArray>? get() = v720?.audio
+    /** Microphone PCM (8 kHz mono) where the camera has one we can read (V720, Z-IoT). */
+    var audio: Flow<ShortArray>? = null; internal set
+    var look by mutableStateOf(PictureLook()); internal set
     /** Video recording needs a continuous stream; snapshot-only cameras can take photos only. */
     val canRecord: Boolean get() = kind == CameraStreamKind.V720 || kind == CameraStreamKind.MJPEG
 }
 
 /**
  * Runs the camera's picture loop while composed and the host is STARTED, or returns null for RTSP/HLS/offline cameras.
- * Decoding is conflated and capped at [maxFps]; [muted] = false plays a V720 microphone where [pcmPlaybackSupported].
+ * Decoding is conflated and capped at [maxFps]; [muted] = false plays the microphone where [pcmPlaybackSupported].
  */
 @Composable
 fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int = 15): CameraFeed? {
@@ -66,6 +70,9 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
     val started = rememberIsStarted()
     val key = "${device.id}|$mode|${device.streamUrl}|${device.snapshotUrl}"
     val feed = remember(key) { CameraFeed(mode) }
+    val audio = remember(key, device.hasAudio) { CameraFrames.sounds(device) }
+    feed.audio = audio
+    SideEffect { feed.look = device.look }
     val v720 = if (mode == CameraStreamKind.V720) remember(device.id) { V720Streams.observe(device.id) }.collectAsState(V720Streams.get(device.id)).value else null
     feed.v720 = v720
     val notConnected = if (s.isArabic) "كاميرا V720 غير متصلة" else "V720 camera not connected"
@@ -96,12 +103,12 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
             }
         }
     }
-    LaunchedEffect(v720, started, muted) {
-        if (!started || v720 == null || muted || !pcmPlaybackSupported) return@LaunchedEffect
+    LaunchedEffect(audio, started, muted) {
+        if (!started || audio == null || muted || !pcmPlaybackSupported) return@LaunchedEffect
         withContext(audioDispatcher) {
             val player = openPcmPlayer(ALaw.SAMPLE_RATE) ?: return@withContext
             try {
-                v720.audio.buffer(32, BufferOverflow.DROP_OLDEST).collect { player.write(it) }
+                audio.buffer(32, BufferOverflow.DROP_OLDEST).collect { player.write(it) }
             } finally {
                 player.close()
             }
@@ -113,5 +120,5 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
 /** Draws a [CameraFeed]: picture, spinner until the first frame, or the error. */
 @Composable
 fun CameraFeedView(feed: CameraFeed, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit) {
-    FrameBox(feed.frame, feed.error, modifier, contentScale)
+    CompositionLocalProvider(LocalPictureLook provides feed.look) { FrameBox(feed.frame, feed.error, modifier, contentScale) }
 }

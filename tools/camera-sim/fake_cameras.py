@@ -668,12 +668,24 @@ def ziot_packets(n, seq):
         out.append(struct.pack(">BBHII", 0x80, last | 26, (seq + len(out)) & 0xFFFF, n * 11250 & 0xFFFFFFFF, 0x00000001) + head + part)
     return out
 
+def ulaw(v):
+    """16-bit sample as G.711 u-law."""
+    s, v = (0x80, -v) if v < 0 else (0, v)
+    v = min(v, 32635) + 132; e = v.bit_length() - 8
+    return ~(s | e << 4 | v >> (e + 3) & 15) & 0xFF
+ZIOT_TONE = bytes(ulaw(int(8000 * math.sin(2 * math.pi * 400 * i / 8000))) for i in range(200))  # 400 Hz
+
 def ziot_client(sk, udp_only):
-    lock, state, f = threading.Lock(), {"play": False, "udp": None}, sk.makefile("rb")
+    lock, state, f = threading.Lock(), {"play": False, "udp": None, "sound": None}, sk.makefile("rb")
     def push():
         out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); n = seq = 0
         while state["play"]:
             try:
+                for i in range(5 if state["sound"] else 0):
+                    p = struct.pack(">BBHII", 0x80, 0, n * 5 + i & 0xFFFF, (n * 5 + i) * 200, 2) + ZIOT_TONE
+                    if state["sound"] != "tcp": out.sendto(p, state["sound"])
+                    else:
+                        with lock: sk.sendall(b"$\2" + struct.pack(">H", len(p)) + p)
                 for p in ziot_packets(n, seq):
                     seq += 1
                     if state["udp"]: out.sendto(p, state["udp"])
@@ -693,17 +705,18 @@ def ziot_client(sk, udp_only):
                 if not l: break
                 k, v = l.split(":", 1); h[k.lower()] = v.strip()
             code, extra, body = "200 OK", "", ""
-            if urlparse(url).path.rstrip("/") not in ("/webcam", "/webcam/track1"): code = "404 Not Found"
+            if urlparse(url).path.rstrip("/") not in ("/webcam", "/webcam/track1", "/webcam/track2"): code = "404 Not Found"
             elif method == "DESCRIBE":
                 body = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=webcam\r\nt=0 0\r\na=control:*\r\nm=video 0 RTP/AVP 26\r\na=control:track1\r\nm=audio 0 RTP/AVP 0\r\na=control:track2\r\n"
                 extra = "Content-Type: application/sdp\r\nContent-Base: %s/\r\nContent-Length: %d\r\n" % (url.rstrip("/"), len(body))
             elif method == "SETUP":
-                t = h.get("transport", "")
+                t = h.get("transport", ""); sound = url.endswith("track2")
                 if "interleaved" in t:
                     if udp_only: return   # hangs up, like a camera that cannot do this
-                    else: extra = "Transport: %s\r\nSession: 1234;timeout=60\r\n" % t
+                    if sound: state["sound"] = "tcp"
+                    extra = "Transport: %s\r\nSession: 1234;timeout=60\r\n" % t
                 else:
-                    state["udp"] = (sk.getpeername()[0], int(re.search(r"client_port=(\d+)", t).group(1)))
+                    state["sound" if sound else "udp"] = (sk.getpeername()[0], int(re.search(r"client_port=(\d+)", t).group(1)))
                     extra = "Transport: %s\r\nSession: 1234\r\n" % t
             elif h.get("session") != "1234" and method != "OPTIONS": code = "454 Session Not Found"
             with lock: sk.sendall(("RTSP/1.0 %s\r\nCSeq: %s\r\n%s\r\n%s" % (code, h.get("cseq"), extra, body)).encode())

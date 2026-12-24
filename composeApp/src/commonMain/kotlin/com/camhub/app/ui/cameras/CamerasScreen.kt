@@ -294,7 +294,7 @@ private fun BoxScope.LiveLayer(d: SmartDevice, arabic: Boolean, vm: CamHubViewMo
             if (recorder.recording) scope.launch {
                 val r = captureScope.async { recorder.stop() }.await()
                 vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure)
-            } else recorder.start(feed, name, vm.stampCaptures) { r -> vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure) }
+            } else recorder.start(feed, name, vm.stampCaptures, vm.soundInVideos) { r -> vm.notify(r.toNotice(arabic, videoWord).text, r.isFailure) }
         }
     }
 }

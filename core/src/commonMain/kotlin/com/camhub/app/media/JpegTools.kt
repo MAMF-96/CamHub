@@ -1,5 +1,6 @@
 package com.camhub.app.media
 
+import com.camhub.app.model.PictureLook
 import com.camhub.app.platform.currentTimeMillis
 import kotlinx.datetime.Instant
 import kotlinx.datetime.LocalDateTime
@@ -10,9 +11,13 @@ import kotlinx.datetime.toLocalDateTime
 expect object JpegTools {
     /** The picture shrunk to [w]×[h] brightness values (0–255, row by row), or null when it cannot be decoded. */
     fun luma(jpeg: ByteArray, w: Int, h: Int): ByteArray?
-    /** The picture with [text] written in its lower corner; the original when it cannot be decoded. */
-    fun stamp(jpeg: ByteArray, text: String): ByteArray
+    /** The picture turned as [look] says, with [text] written in its lower corner; the original when it cannot be decoded. */
+    fun draw(jpeg: ByteArray, text: String?, look: PictureLook): ByteArray
 }
+
+/** A picture as it is saved: turned the way the user set, with date and time if [stampAt] is given. Untouched when neither is wanted. */
+fun finishedJpeg(jpeg: ByteArray, look: PictureLook, stampAt: Long?): ByteArray =
+    if (look.plain && stampAt == null) jpeg else JpegTools.draw(jpeg, stampAt?.let(::dateStamp), look)
 
 internal fun localTime(ms: Long): LocalDateTime = Instant.fromEpochMilliseconds(ms).toLocalDateTime(TimeZone.currentSystemDefault())
 

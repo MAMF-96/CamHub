@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -65,6 +66,16 @@ object CameraFrames {
         val url = (if (mode == CameraStreamKind.MJPEG) device.streamUrl else device.snapshotUrl) ?: return flowOf(CameraFrame.Problem("No picture address"))
         val key = Key(http, mode, url)
         return shared.updateAndGet { m -> if (key in m) m else m + (key to open(key, device.ipAddress)) }.getValue(key)
+    }
+
+    /** Microphone of [device] (16-bit, 8 kHz, one channel), or null when it has none we can read. Z-IoT: only heard while somebody reads the pictures. */
+    fun sounds(device: SmartDevice): Flow<ShortArray>? {
+        val url = device.streamUrl
+        return when {
+            device.streamKind == CameraStreamKind.V720 -> V720Streams.observe(device.id).flatMapLatest { it?.audio ?: emptyFlow() }
+            device.streamKind == CameraStreamKind.MJPEG && device.hasAudio == true && url != null && url.startsWith("rtsp://") -> RtspSounds.of(url)
+            else -> null
+        }
     }
 
     private fun open(k: Key, credentialHost: String): SharedFlow<CameraFrame> = flow {

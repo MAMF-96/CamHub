@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -89,7 +90,7 @@ fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolea
     val notPaused = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
     val pvPaused by (pv?.streamPaused ?: notPaused).collectAsState()
     val s = LocalStrings.current
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    CompositionLocalProvider(LocalPictureLook provides device.look) { Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val stream = device.streamUrl
         when {
             !device.isOnline -> CameraMessage(s.offline)
@@ -100,7 +101,7 @@ fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolea
             device.snapshotUrl != null -> SnapshotView(device.snapshotUrl!!, 1_000, Modifier.fillMaxSize(), contentScale, credentialHost = device.ipAddress)
             else -> CameraMessage(if (s.isArabic) "لا يوجد بث لهذه الكاميرا" else "No stream configured for this camera")
         }
-    }
+    } }
 }
 
 /**
@@ -109,7 +110,7 @@ fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolea
  */
 @Composable
 fun CameraThumbnail(device: SmartDevice, modifier: Modifier = Modifier, refreshMs: Long = 5_000) {
-    Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
+    CompositionLocalProvider(LocalPictureLook provides device.look) { Box(modifier.background(Color.Black), contentAlignment = Alignment.Center) {
         val snap = device.snapshotUrl
         val stream = device.streamUrl
         when {
@@ -121,7 +122,7 @@ fun CameraThumbnail(device: SmartDevice, modifier: Modifier = Modifier, refreshM
             stream != null -> Icon(Icons.Rounded.Videocam, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(32.dp))
             else -> Icon(Icons.Rounded.VideocamOff, null, tint = Color.White.copy(alpha = 0.5f))
         }
-    }
+    } }
 }
 
 @OptIn(ExperimentalResourceApi::class)
@@ -211,7 +212,7 @@ fun SnapshotView(url: String, intervalMs: Long, modifier: Modifier = Modifier, c
 internal fun FrameBox(frame: ImageBitmap?, error: String?, modifier: Modifier, contentScale: ContentScale, quiet: Boolean = false) {
     Box(modifier, contentAlignment = Alignment.Center) {
         if (frame != null) Image(
-            frame, null, Modifier.fillMaxSize(), contentScale = contentScale,
+            LocalPictureLook.current.let { look -> remember(frame, look) { LookPainter(frame, look) } }, null, Modifier.fillMaxSize(), contentScale = contentScale,
             colorFilter = if (LocalNightBoost.current) ColorFilter.colorMatrix(NightBoostMatrix) else null,
         )
         when {

@@ -142,7 +142,7 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
                 (it.videoSurfaceView as? TextureView)?.setLayerPaint(if (boost) Paint().apply { colorFilter = ColorMatrixColorFilter(NightBoostMatrix.values) } else null)
             },
             onRelease = { it.player = null },
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.look(LocalPictureLook.current).fillMaxSize(),
         )
         if (error != null && fallbackSnapshotUrl != null) SnapshotView(fallbackSnapshotUrl, 1_000, Modifier.fillMaxSize())
         when {

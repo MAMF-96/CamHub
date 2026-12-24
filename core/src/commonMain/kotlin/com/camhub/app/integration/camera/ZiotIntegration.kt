@@ -46,7 +46,7 @@ class ZiotIntegration(config: IntegrationConfig, logger: DebugLogger) : PollingI
                 id = config.deviceId("camera"), name = config.name, nameAr = config.name, room = RoomId.OTHER, isOnline = true, ipAddress = config.host,
                 // JPEG goes the MJPEG way (photos, recording, motion, iOS); anything else to the platform player.
                 streamUrl = url, streamKind = if (video.isJpeg) CameraStreamKind.MJPEG else CameraStreamKind.RTSP,
-                hasAudio = if (video.isJpeg) false else null,
+                hasAudio = if (video.isJpeg) video.sound != null else null,
             ),
         )
     }

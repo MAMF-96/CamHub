@@ -1,6 +1,7 @@
 package com.camhub.app.guard
 
 import com.camhub.app.media.MediaItem
+import com.camhub.app.model.PictureLook
 import com.camhub.app.storage.PreferencesStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -41,6 +42,8 @@ data class GuardSettings(
     val cameras: Map<String, CameraWatch> = emptyMap(),
     /** Date and time written on photos and videos. */
     val stamp: Boolean = true,
+    /** Sound in videos, where the camera has a microphone. */
+    val sound: Boolean = true,
     /** Automatic videos older than this are deleted; 0 = never. */
     val keepDays: Int = 0,
     /** The oldest automatic videos are deleted above this size; 0 = no limit. On from the start: timed recording fills a phone in hours. */
@@ -49,7 +52,7 @@ data class GuardSettings(
 
 /** A time-lapse still being collected; its pictures wait in a kept file, so it survives the app being closed. */
 @Serializable
-internal data class OpenLapse(val camera: String, val startedMs: Long)
+internal data class OpenLapse(val camera: String, val startedMs: Long, val look: PictureLook = PictureLook())
 
 class GuardStore(private val storage: PreferencesStorage) {
     private val json = Json { ignoreUnknownKeys = true }

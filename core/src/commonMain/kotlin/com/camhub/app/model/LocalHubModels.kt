@@ -45,11 +45,12 @@ data class IntegrationConfig(
     val enabled: Boolean = true,
 )
 
-/** User edits that survive the device re-announcing itself (name, room). */
+/** User edits that survive the device re-announcing itself. */
 @Serializable
 data class DeviceOverride(
     val name: String? = null,
     val room: RoomId? = null,
+    val look: PictureLook = PictureLook(),
 )
 
 /** Everything [com.camhub.app.CameraHub] persists. */

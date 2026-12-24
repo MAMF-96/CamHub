@@ -20,6 +20,7 @@ import com.camhub.app.model.IntegrationHealth
 import com.camhub.app.model.IntegrationKind
 import com.camhub.app.model.IntegrationStatus
 import com.camhub.app.model.LocalHubState
+import com.camhub.app.model.PictureLook
 import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.model.apply
@@ -73,7 +74,7 @@ class CameraHub(
     val cameras: StateFlow<List<SmartDevice>> = combine(rawDevices, state) { list, st ->
         list.map { d ->
             val o = st.overrides[d.id] ?: return@map d
-            d.copy(name = o.name ?: d.name, nameAr = o.name ?: d.nameAr, room = o.room ?: d.room)
+            d.copy(name = o.name ?: d.name, nameAr = o.name ?: d.nameAr, room = o.room ?: d.room, look = o.look)
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -183,6 +184,10 @@ class CameraHub(
             val cur = s.overrides[id] ?: DeviceOverride()
             s.copy(overrides = s.overrides + (id to cur.copy(name = name?.ifBlank { null } ?: cur.name, room = room ?: cur.room)))
         }
+    }
+
+    fun setLook(id: String, look: PictureLook) = mutate { s ->
+        s.copy(overrides = s.overrides + (id to (s.overrides[id] ?: DeviceOverride()).copy(look = look)))
     }
 
     // ------------------------------------------------------------------ persistence

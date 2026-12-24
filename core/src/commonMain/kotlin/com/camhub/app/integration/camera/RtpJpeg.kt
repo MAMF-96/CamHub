@@ -1,5 +1,20 @@
 package com.camhub.app.integration.camera
 
+/** Where the data of one RTP packet lies. */
+internal class RtpPacket private constructor(val type: Int, val last: Boolean, val timestamp: Int, val start: Int, val end: Int) {
+    companion object {
+        fun of(p: ByteArray): RtpPacket? {
+            fun u8(i: Int) = p[i].toInt() and 0xFF
+            fun u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
+            if (p.size < 12 || u8(0) shr 6 != 2) return null
+            var at = 12 + 4 * (u8(0) and 0x0F)
+            if (u8(0) and 0x10 != 0) { if (at + 4 > p.size) return null; at += 4 + 4 * u16(at + 2) }
+            val end = p.size - if (u8(0) and 0x20 != 0) u8(p.size - 1) else 0
+            return if (at >= end) null else RtpPacket(u8(1) and 0x7F, u8(1) and 0x80 != 0, (u16(4) shl 16) or u16(6), at, end)
+        }
+    }
+}
+
 /**
  * Rebuilds JPEG pictures from RTP packets (RFC 2435). RTP leaves out the JPEG headers; decoders need them back:
  * quantisation tables come from the packet (Q ≥ 128) or are computed (Q 1..99), Huffman tables are the standard ones.
@@ -17,12 +32,11 @@ class RtpJpegAssembler(private val payloadType: Int = 26) {
     fun feed(p: ByteArray): ByteArray? {
         fun u8(i: Int) = p[i].toInt() and 0xFF
         fun u16(i: Int) = (u8(i) shl 8) or u8(i + 1)
-        if (p.size < 12 || u8(0) shr 6 != 2 || u8(1) and 0x7F != payloadType) return null
-        var at = 12 + 4 * (u8(0) and 0x0F)
-        if (u8(0) and 0x10 != 0) { if (at + 4 > p.size) return null; at += 4 + 4 * u16(at + 2) }
-        val end = p.size - if (u8(0) and 0x20 != 0) u8(p.size - 1) else 0
+        val rtp = RtpPacket.of(p)?.takeIf { it.type == payloadType } ?: return null
+        var at = rtp.start
+        val end = rtp.end
+        val ts = rtp.timestamp
         if (at + 8 > end) return null
-        val ts = (u16(4) shl 16) or u16(6)
         val offset = (u8(at + 1) shl 16) or u16(at + 2)
         val type = u8(at + 4)
         val q = u8(at + 5)
@@ -55,7 +69,7 @@ class RtpJpegAssembler(private val payloadType: Int = 26) {
         if (size + n > scan.size) scan = scan.copyOf(maxOf(scan.size * 2, size + n))
         p.copyInto(scan, size, at, end)
         size += n
-        if (u8(1) and 0x80 == 0) return null
+        if (!rtp.last) return null
         val done = size
         size = -1
         if (done < 2) return null

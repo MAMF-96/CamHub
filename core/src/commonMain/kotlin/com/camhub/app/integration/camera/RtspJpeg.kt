@@ -1,5 +1,6 @@
 package com.camhub.app.integration.camera
 
+import com.camhub.app.integration.camera.v720.ALaw
 import com.camhub.app.integration.net.TcpConnection
 import com.camhub.app.integration.net.TcpConnector
 import com.camhub.app.platform.currentTimeMillis
@@ -16,12 +17,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -31,15 +35,30 @@ import kotlinx.io.readByteArray
 import kotlin.random.Random
 
 /** The video track of an RTSP answer (SDP). */
-internal data class RtspVideo(val payloadType: Int, val isJpeg: Boolean, val control: String?)
+internal data class RtspVideo(val payloadType: Int, val isJpeg: Boolean, val control: String?, val sound: RtspSound? = null)
+/** Its sound track, when it is one we can play: G.711, 8 kHz, one channel. */
+internal data class RtspSound(val payloadType: Int, val aLaw: Boolean, val control: String?)
 
 internal fun parseSdpVideo(sdp: String): RtspVideo? {
     val lines = sdp.lines().map(String::trim)
-    val start = lines.indexOfFirst { it.startsWith("m=video") }.takeIf { it >= 0 } ?: return null
-    val media = lines.drop(start + 1).takeWhile { !it.startsWith("m=") }
-    val type = lines[start].split(' ').getOrNull(3)?.toIntOrNull() ?: return null
-    val codec = media.firstOrNull { it.startsWith("a=rtpmap:$type ") }?.substringAfter(' ')?.substringBefore('/')
-    return RtspVideo(type, codec?.equals("JPEG", ignoreCase = true) ?: (type == 26), media.firstOrNull { it.startsWith("a=control:") }?.substringAfter(':')?.trim())
+    /** Payload type, codec as in `a=rtpmap` (`JPEG/90000`), control address. */
+    fun track(kind: String): Triple<Int, String?, String?>? {
+        val start = lines.indexOfFirst { it.startsWith("m=$kind") }.takeIf { it >= 0 } ?: return null
+        val media = lines.drop(start + 1).takeWhile { !it.startsWith("m=") }
+        val type = lines[start].split(' ').getOrNull(3)?.toIntOrNull() ?: return null
+        return Triple(
+            type, media.firstOrNull { it.startsWith("a=rtpmap:$type ") }?.substringAfter(' ')?.trim()?.uppercase(),
+            media.firstOrNull { it.startsWith("a=control:") }?.substringAfter(':')?.trim(),
+        )
+    }
+    val sound = track("audio")?.let { (type, codec, control) ->
+        when (codec?.removeSuffix("/1") ?: when (type) { 0 -> "PCMU/8000"; 8 -> "PCMA/8000"; else -> "" }) {
+            "PCMU/8000" -> RtspSound(type, aLaw = false, control)
+            "PCMA/8000" -> RtspSound(type, aLaw = true, control)
+            else -> null
+        }
+    }
+    return track("video")?.let { (type, codec, control) -> RtspVideo(type, codec?.startsWith("JPEG/") ?: (type == 26), control, sound) }
 }
 
 internal fun rtspControlUrl(base: String, control: String?): String = when {
@@ -120,6 +139,23 @@ internal object RtspJpegActivity {
     fun isActive(url: String) = last.value[url]?.let { currentTimeMillis() - it < 15_000 } == true
 }
 
+/** Sound of the running streams, per address; it comes along with the pictures and never opens a connection by itself. */
+internal object RtspSounds {
+    private val flows = MutableStateFlow<Map<String, MutableSharedFlow<ShortArray>>>(emptyMap())
+    fun of(url: String): MutableSharedFlow<ShortArray> =
+        flows.updateAndGet { if (url in it) it else it + (url to MutableSharedFlow(extraBufferCapacity = 32, onBufferOverflow = BufferOverflow.DROP_OLDEST)) }.getValue(url)
+}
+
+/** G.711 µ-law byte → 16-bit sample. */
+internal fun decodeULaw(b: Int): Short {
+    val u = b.inv() and 0xFF
+    val t = (((u and 0x0F) shl 3) + 0x84) shl ((u and 0x70) shr 4)
+    return (if (u and 0x80 != 0) 0x84 - t else t - 0x84).toShort()
+}
+
+/** Addresses that gave no picture either way once their sound was asked for too: the next try goes without sound. */
+private val soundless = MutableStateFlow<Set<String>>(emptySet())
+
 /** Addresses that stayed dark over TCP but worked over UDP: go there directly next time. */
 private val udpOnly = MutableStateFlow<Set<String>>(emptySet())
 
@@ -128,35 +164,56 @@ private val udpOnly = MutableStateFlow<Set<String>>(emptySet())
  * Media comes through the RTSP connection; if the camera refuses that or sends nothing, over UDP.
  */
 fun rtspJpegFrames(url: String): Flow<ByteArray> = channelFlow {
-    val emit: suspend (ByteArray) -> Unit = { RtspJpegActivity.mark(url); send(it) }
-    if (url !in udpOnly.value) try {
-        play(url, udp = false, emit)
-    } catch (_: NoPictureException) {
-        // Fall through to UDP.
-    }
+    var shown = false
+    var askedSound = false
+    val emit: suspend (ByteArray) -> Unit = { shown = true; RtspJpegActivity.mark(url); send(it) }
     try {
-        play(url, udp = true) { if (url !in udpOnly.value) udpOnly.update { s -> s + url }; emit(it) }
-    } catch (e: NoPictureException) {
-        // Another camera on the same address, perhaps: start over with TCP.
-        udpOnly.update { it - url }
+        if (url !in udpOnly.value) try {
+            play(url, udp = false, { askedSound = true }, emit)
+        } catch (_: NoPictureException) {
+            // Fall through to UDP.
+        }
+        try {
+            play(url, udp = true, { askedSound = true }) { if (url !in udpOnly.value) udpOnly.update { s -> s + url }; emit(it) }
+        } catch (e: NoPictureException) {
+            // Another camera on the same address, perhaps: start over with TCP.
+            udpOnly.update { it - url }
+            throw e
+        }
+    } catch (e: Exception) {
+        if (e !is CancellationException && !shown) soundless.update { if (askedSound) it + url else it - url }
         throw e
     }
 }
 
-private suspend fun play(url: String, udp: Boolean, emit: suspend (ByteArray) -> Unit): Unit = withRtsp(url) { rtsp ->
+private suspend fun play(url: String, udp: Boolean, onAskSound: () -> Unit, emit: suspend (ByteArray) -> Unit): Unit = withRtsp(url) { rtsp ->
     val (video, base) = rtsp.describe()
     RtspJpegActivity.mark(url)
     if (!video.isJpeg) throw CameraHttpException("The camera's video is not JPEG")
     val track = rtspControlUrl(base, video.control)
     val pictures = RtpJpegAssembler(video.payloadType)
     var lastPicture = 0L
+    val sound = video.sound?.takeIf { url !in soundless.value && it.control != null }
+    val soundTrack = rtspControlUrl(base, sound?.control)
+    val sounds = RtspSounds.of(url)
+    fun heard(packet: ByteArray) {
+        val p = RtpPacket.of(packet)?.takeIf { it.type == sound?.payloadType } ?: return
+        sounds.tryEmit(ShortArray(p.end - p.start) { i -> packet[p.start + i].toInt().let { if (sound!!.aLaw) ALaw.decodeSample(it).toShort() else decodeULaw(it) } })
+    }
+    /** The picture matters more: whatever goes wrong here, go on without sound. */
+    suspend fun setupSound(transport: String): RtspReply? =
+        if (sound == null) null else runCatchingCancellable { onAskSound(); rtsp.request("SETUP", soundTrack, transport) }.getOrNull()?.takeIf { it.status == 200 }
     suspend fun media(packet: ByteArray) { pictures.feed(packet)?.let { lastPicture = currentTimeMillis(); emit(it) } }
 
     if (!udp) try {
         val setup = rtsp.request("SETUP", track, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1")
-        val channel = setup.headers["transport"]?.let { Regex("interleaved=(\\d+)").find(it) }?.groupValues?.get(1)?.toIntOrNull()
+        fun RtspReply.channel() = headers["transport"]?.let { Regex("interleaved=(\\d+)").find(it) }?.groupValues?.get(1)?.toIntOrNull()
+        val channel = setup.channel()
         if (setup.status != 200 || channel == null) throw NoPictureException()
-        playing(rtsp, base, { lastPicture }) { while (true) rtsp.read { ch, packet -> if (ch == channel) media(packet) }.also(::requireOk) }
+        val soundChannel = setupSound("Transport: RTP/AVP/TCP;unicast;interleaved=2-3")?.channel()
+        playing(rtsp, base, { lastPicture }) {
+            while (true) rtsp.read { ch, packet -> if (ch == channel) media(packet) else if (ch == soundChannel) heard(packet) }.also(::requireOk)
+        }
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -169,9 +226,16 @@ private suspend fun play(url: String, udp: Boolean, emit: suspend (ByteArray) ->
             rtp.use { rtcp.use {
                 val port = (rtp.localAddress as InetSocketAddress).port
                 requireOk(rtsp.request("SETUP", track, "Transport: RTP/AVP;unicast;client_port=$port-${port + 1}"))
-                playing(rtsp, base, { lastPicture }) {
-                    launch { while (true) requireOk(rtsp.read()) }
-                    while (true) media(rtp.receive().packet.readByteArray())
+                val soundSockets = if (sound == null) null else udpPair(selector)
+                try {
+                    soundSockets?.let { (s, _) -> (s.localAddress as InetSocketAddress).port.let { setupSound("Transport: RTP/AVP;unicast;client_port=$it-${it + 1}") } }
+                    playing(rtsp, base, { lastPicture }) {
+                        launch { while (true) requireOk(rtsp.read()) }
+                        soundSockets?.let { (s, _) -> launch { while (true) heard(s.receive().packet.readByteArray()) } }
+                        while (true) media(rtp.receive().packet.readByteArray())
+                    }
+                } finally {
+                    soundSockets?.toList()?.forEach { it.close() }
                 }
             } }
         } finally {

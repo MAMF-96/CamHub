@@ -72,10 +72,26 @@ class AviMjpegWriter(
         maxVideoChunk = maxOf(maxVideoChunk, jpeg.size)
     }
 
-    fun addAudio(pcm: ShortArray) {
+    /**
+     * [timestampMs] = when the last sample was heard. Sound that went missing is replaced by silence, or everything
+     * after the hole would be heard too early.
+     */
+    fun addAudio(pcm: ShortArray, timestampMs: Long? = null) {
         if (!withAudio || pcm.isEmpty() || videoFrames == 0) return // audio before the first frame would lead the picture
+        if (timestampMs != null) {
+            val missing = (timestampMs - firstFrameMs) * audioSampleRate / 1000 - audioBytes / 2 - pcm.size
+            // Up to 0.3 s is only the network's jitter.
+            if (missing > audioSampleRate * 3 / 10) repeat((missing / audioSampleRate).toInt() + 1) { i ->
+                pcmChunk(ByteArray(2 * minOf(audioSampleRate.toLong(), missing - i * audioSampleRate).toInt()))
+            }
+        }
         val b = ByteArray(pcm.size * 2)
         for (i in pcm.indices) { val v = pcm[i].toInt(); b[2 * i] = v.toByte(); b[2 * i + 1] = (v shr 8).toByte() }
+        pcmChunk(b)
+    }
+
+    private fun pcmChunk(b: ByteArray) {
+        if (b.isEmpty()) return
         writeChunk(AUDIO_ID, b)
         audioBytes += b.size
         maxAudioChunk = maxOf(maxAudioChunk, b.size)
@@ -147,6 +163,8 @@ class AviMjpegWriter(
     /** Writes the complete AVI file to [out] (`out(buffer, offset, length)`). */
     fun finish(out: (ByteArray, Int, Int) -> Unit) {
         val fps = fps
+        // A camera whose microphone stayed silent: no empty sound track, some players refuse it.
+        val withAudio = audioBytes > 0
         val streams = if (withAudio) 2 else 1
         val strlVideo = 12 + (8 + 56) + (8 + 40)
         val strlAudio = 12 + (8 + 56) + (8 + 18)

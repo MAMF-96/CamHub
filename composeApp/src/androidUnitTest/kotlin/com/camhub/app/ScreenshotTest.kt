@@ -84,6 +84,12 @@ class ScreenshotTest {
                     if (cameras) {
                         onAllNodesWithText(t("Front door", "الباب الأمامي")).onFirst().performClick()
                         settle(1_500); shot(out, "${name}_camera")
+                        repeat(2) { onAllNodesWithText(t("Rotate", "تدوير")).onFirst().performClick() }
+                        settle(); shot(out, "${name}_camera_turned")
+                        onAllNodesWithText(t("Turn off", "إيقاف الكاميرا")).onFirst().performClick()
+                        settle(); shot(out, "${name}_turn_off")
+                        onAllNodesWithText(t("Cancel", "إلغاء")).onLast().performClick()
+                        settle()
                     }
                     onAllNodesWithText(t("Settings", "الإعدادات")).onFirst().performClick()
                     settle(); shot(out, "${name}_settings")

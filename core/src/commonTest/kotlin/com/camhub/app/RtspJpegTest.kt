@@ -1,6 +1,8 @@
 package com.camhub.app
 
 import com.camhub.app.integration.camera.RtpJpegAssembler
+import com.camhub.app.integration.camera.RtspSound
+import com.camhub.app.integration.camera.decodeULaw
 import com.camhub.app.integration.camera.jpegWidth
 import com.camhub.app.integration.camera.parseSdpVideo
 import com.camhub.app.integration.camera.quantTables
@@ -63,6 +65,19 @@ class RtspJpegTest {
         assertEquals(listOf(16, 11, 12), t.take(3).map { it.toInt() })
         assertEquals(17, t[64].toInt())
         assertNull(quantTables(0)); assertNull(quantTables(100))
+    }
+
+    @Test
+    fun readsSound() {
+        fun sound(media: String) = assertNotNull(parseSdpVideo("m=video 0 RTP/AVP 26\r\n$media")).sound
+        assertEquals(RtspSound(0, aLaw = false, "track2"), sound("m=audio 0 RTP/AVP 0\r\na=control:track2\r\n"))
+        assertEquals(RtspSound(97, aLaw = true, null), sound("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 pcma/8000/1\r\n"))
+        assertNull(sound("m=audio 0 RTP/AVP 97\r\na=rtpmap:97 MPEG4-GENERIC/16000\r\n"))
+        assertNull(sound("m=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/16000\r\n"))
+        assertNull(sound(""))
+        // G.711 reference values.
+        assertEquals(listOf(-32124, 32124, 0, 0, -8, 8), listOf(0x00, 0x80, 0x7F, 0xFF, 0x7E, 0xFE).map { decodeULaw(it).toInt() })
+        assertEquals(-32124, decodeULaw(0xFFFFFF00.toInt()).toInt(), "a negative byte")
     }
 
     @Test

@@ -1,9 +1,8 @@
 package com.camhub.app.ui.camera
 
 import com.camhub.app.media.saveAvi
-import com.camhub.app.media.dateStamp
+import com.camhub.app.media.finishedJpeg
 import com.camhub.app.media.captureStamp
-import com.camhub.app.media.JpegTools
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -64,13 +63,13 @@ internal val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.Default
 suspend fun savePhoto(feed: CameraFeed, cameraName: String, stamp: Boolean): SavedMedia {
     // Pressed right after opening the camera: the first picture is still on its way.
     val now = withTimeoutOrNull(5_000) { while (feed.latestJpeg == null) delay(50); feed.latestJpeg } ?: error("No picture yet")
-    val jpeg = if (stamp) withContext(Dispatchers.Default) { JpegTools.stamp(now, dateStamp(currentTimeMillis())) } else now
+    val jpeg = withContext(Dispatchers.Default) { finishedJpeg(now, feed.look, if (stamp) currentTimeMillis() else null) }
     return MediaSaver.savePhoto(captureFileName(cameraName, captureStamp(), "jpg"), jpeg)
 }
 
 private sealed interface RecEvent {
     class Video(val jpeg: ByteArray, val at: Long) : RecEvent
-    class Audio(val pcm: ShortArray) : RecEvent
+    class Audio(val pcm: ShortArray, val at: Long) : RecEvent
 }
 
 /**
@@ -95,28 +94,29 @@ class CameraRecorder {
      * Starts recording; [onAutoStop] receives the result when the size limit (or a write error such as a full disk)
      * ends the recording. What was written before such an error is still saved when possible.
      */
-    fun start(feed: CameraFeed, cameraName: String, stamp: Boolean, onAutoStop: (Result<SavedMedia>) -> Unit) {
+    fun start(feed: CameraFeed, cameraName: String, stamp: Boolean, sound: Boolean, onAutoStop: (Result<SavedMedia>) -> Unit) {
         if (recording || saving || !feed.canRecord) return
         val t = MediaSaver.newTempFile()
-        val audio = feed.audio
+        val audio = feed.audio.takeIf { sound }
+        val look = feed.look // for the whole video: its pictures must keep one shape
         val w = AviMjpegWriter(t, withAudio = audio != null, audioSampleRate = ALaw.SAMPLE_RATE)
         temp = t; writer = w; fileName = captureFileName(cameraName, captureStamp(), "avi"); lastResult = null
         withAudio = audio != null
         startedAtMs = currentTimeMillis()
         recording = true
         var writeError: Throwable? = null
-        fun add(jpeg: ByteArray, at: Long) = w.addVideoFrame(if (stamp) JpegTools.stamp(jpeg, dateStamp(at)) else jpeg, at)
+        fun add(jpeg: ByteArray, at: Long) = w.addVideoFrame(finishedJpeg(jpeg, look, if (stamp) at else null), at)
         val first = feed.latestJpeg // the picture on screen starts the clip
         // Own buffered subscriptions (the shared flow drops the oldest frame for slow collectors).
-        val video = feed.jpegs.buffer(RECORDER_BUFFER).map { RecEvent.Video(it, currentTimeMillis()) }
-        val events = if (audio != null) merge(video, audio.buffer(RECORDER_BUFFER).map { RecEvent.Audio(it) }) else video
+        val video = feed.jpegs.map { RecEvent.Video(it, currentTimeMillis()) }.buffer(RECORDER_BUFFER)
+        val events = if (audio != null) merge(video, audio.map { RecEvent.Audio(it, currentTimeMillis()) }.buffer(RECORDER_BUFFER)) else video
         job = captureScope.launch {
             try {
                 first?.let { add(it, startedAtMs) }
                 events.takeWhile { w.bytesWritten < AviMjpegWriter.MAX_BYTES }.collect { e ->
                     when (e) {
                         is RecEvent.Video -> add(e.jpeg, e.at)
-                        is RecEvent.Audio -> w.addAudio(e.pcm)
+                        is RecEvent.Audio -> w.addAudio(e.pcm, e.at)
                     }
                 }
             } catch (e: CancellationException) {

@@ -1,5 +1,6 @@
 package com.camhub.app.media
 
+import com.camhub.app.model.PictureLook
 import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.addressOf
@@ -12,9 +13,15 @@ import platform.CoreGraphics.CGColorSpaceCreateDeviceGray
 import platform.CoreGraphics.CGColorSpaceRelease
 import platform.CoreGraphics.CGContextDrawImage
 import platform.CoreGraphics.CGContextRelease
+import platform.CoreGraphics.CGContextRestoreGState
+import platform.CoreGraphics.CGContextRotateCTM
+import platform.CoreGraphics.CGContextSaveGState
+import platform.CoreGraphics.CGContextScaleCTM
+import platform.CoreGraphics.CGContextTranslateCTM
 import platform.CoreGraphics.CGImageAlphaInfo
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.Foundation.NSData
 import platform.Foundation.NSString
 import platform.Foundation.create
@@ -26,11 +33,13 @@ import platform.UIKit.UIColor
 import platform.UIKit.UIFont
 import platform.UIKit.UIGraphicsBeginImageContextWithOptions
 import platform.UIKit.UIGraphicsEndImageContext
+import platform.UIKit.UIGraphicsGetCurrentContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.drawAtPoint
 import platform.posix.memcpy
+import kotlin.math.PI
 
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 actual object JpegTools {
@@ -50,13 +59,21 @@ actual object JpegTools {
         out
     }
 
-    actual fun stamp(jpeg: ByteArray, text: String): ByteArray = autoreleasepool {
+    actual fun draw(jpeg: ByteArray, text: String?, look: PictureLook): ByteArray = autoreleasepool {
         val image = decode(jpeg) ?: return@autoreleasepool jpeg
-        val (w, h) = image.size.useContents { width to height }
+        val (w, h) = image.size.useContents { if (look.sideways) height to width else width to height }
         val font = maxOf(h / 24, 10.0)
-        UIGraphicsBeginImageContextWithOptions(image.size, true, 1.0)
-        image.drawInRect(CGRectMake(0.0, 0.0, w, h))
-        NSString.create(string = " $text ").drawAtPoint(
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(w, h), true, 1.0)
+        val ctx = UIGraphicsGetCurrentContext()
+        CGContextSaveGState(ctx)
+        // The last one called is applied to the picture first: turned, then mirrored, then moved to the middle.
+        CGContextTranslateCTM(ctx, w / 2, h / 2)
+        if (look.mirror) CGContextScaleCTM(ctx, -1.0, 1.0)
+        CGContextRotateCTM(ctx, look.turn * PI / 180)
+        val (iw, ih) = if (look.sideways) h to w else w to h
+        image.drawInRect(CGRectMake(-iw / 2, -ih / 2, iw, ih))
+        CGContextRestoreGState(ctx)
+        if (text != null) NSString.create(string = " $text ").drawAtPoint(
             CGPointMake(0.0, h - font * 1.4),
             withAttributes = mapOf<Any?, Any?>(
                 NSFontAttributeName to UIFont.monospacedDigitSystemFontOfSize(font, 0.0),

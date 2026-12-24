@@ -160,6 +160,11 @@ private fun RecordingsSection(vm: CamHubViewModel, arabic: Boolean) {
             if (arabic) "يُكتب على الصور ومقاطع الفيديو المحفوظة." else "Written on saved photos and videos.",
             cfg.stamp,
         ) { on -> vm.updateGuard { it.copy(stamp = on) } }
+        SwitchRow(
+            if (arabic) "الصوت في الفيديو" else "Sound in videos",
+            if (arabic) "لكاميرات V720 وZ-IoT التي فيها ميكروفون. التصوير المتتابع بلا صوت دائماً." else "For V720 and Z-IoT cameras with a microphone. Time-lapses never have sound.",
+            cfg.sound,
+        ) { on -> vm.updateGuard { it.copy(sound = on) } }
         Text(if (arabic) "حذف التسجيلات التلقائية القديمة" else "Delete old automatic recordings", style = MaterialTheme.typography.labelLarge)
         SegmentedTabs(
             items = KEEP_DAYS, selected = cfg.keepDays, onSelect = { d -> vm.updateGuard { it.copy(keepDays = d) } },
