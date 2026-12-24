@@ -145,9 +145,10 @@ class DeviceSmokeTest {
     }
 
     private fun scrollTo(sel: BySelector, what: String): UiObject2 {
-        repeat(8) {
+        // Pages keep their place: it can be above too.
+        for (d in listOf(Direction.DOWN, Direction.UP)) repeat(8) {
             device.findObject(sel)?.let { return it }
-            scroll(Direction.DOWN, 0.6f)
+            scroll(d, 0.6f)
         }
         return find(sel, what, 3_000)
     }
