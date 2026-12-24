@@ -37,6 +37,9 @@ fun isCameraHotspot(ssid: String): Boolean = CAMERA_HOTSPOTS.any { it.containsMa
 private val CAMERA_HOTSPOTS = listOf(
     Regex("^(Nax_|ZIOT|PV-|VIOFO)"),
     Regex("^(GP\\d{6,}|GoPro|HERO\\d)", RegexOption.IGNORE_CASE),
+    // Ear scopes, borescopes, microscopes.
+    Regex("^(HNDEC|Soulear|SUEAR|i4season|inskam|Enjoy-|JesHome|iTiMO|jetion_|AIR-ES|Maxsee|MAX-?VIEW|JH-|YPC|GoSky|Kerui|Depstech|EarFairy)", RegexOption.IGNORE_CASE),
+    Regex("^(SJCAM|SJ\\d{1,2}|YDXJ|YIAC|DIRECT-.*:(ILCE|DSC|NEX|HDR|FDR|ZV))", RegexOption.IGNORE_CASE),
     // PPPP mini cameras use their device id.
     Regex("^[A-Z]{3,4}-?\\d{6}-?[A-Z]{5}$"),
     Regex("(wi-?fi|ip|mini|sky)[ _-]?cam|camera", RegexOption.IGNORE_CASE),
@@ -46,6 +49,10 @@ private val CAMERA_HOTSPOTS = listOf(
 fun factoryHotspotPassword(ssid: String): String? = when {
     ssid.startsWith("PV-") -> "88888888"
     ssid.startsWith("VIOFO") -> "12345678"
+    // WIFI TOOL borescopes.
+    ssid == "WIFICAMERA" -> "88888888"
+    ssid.startsWith("SJ") -> "12345678"
+    ssid.startsWith("YDXJ") -> "1234567890"
     else -> null
 }
 

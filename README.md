@@ -16,6 +16,12 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | XMEye / iCSee (Xiongmai) cameras | home Wi-Fi, port 34567 |
 | Reolink, mains powered | home Wi-Fi, port 9000 |
 | GoPro HERO5, HERO7, HERO9 and others | the GoPro's own Wi-Fi |
+| Wi-Fi ear scopes, borescopes, microscopes | the scope's own hotspot |
+| SJCAM SJ8 Pro, Xiaomi Yi action cameras | the camera's own Wi-Fi |
+| Sony Alpha, RX, HX, QX, Action Cam | the camera's own Wi-Fi (Smart Remote) |
+| EseeCloud / IP Pro cameras and recorders | home Wi-Fi, port 80 |
+| DoorBird door stations | home Wi-Fi: picture, sound, talking |
+| Hikvision | as IP camera (ONVIF), plus talking |
 | LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
 
 - Connects by itself: new cameras on the Wi-Fi are added without a form, "Add camera" also joins a camera's hotspot (Android 10+). It asks only for a password, if the camera has one. Adding by hand is in Settings

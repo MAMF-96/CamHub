@@ -1,5 +1,8 @@
 package com.camhub.app.ui.device
 
+import com.camhub.app.ui.camera.micCaptureSupported
+import com.camhub.app.ui.camera.HoldToTalkButton
+import com.camhub.app.integration.camera.CameraTalks
 import com.camhub.app.ui.camera.decodeJpeg
 import com.camhub.app.integration.camera.pv.PvFamily
 import com.camhub.app.media.MediaItem
@@ -208,6 +211,7 @@ private fun Page(
     val ptz by remember(d.id) { PtzCameras.observe(d.id) }.collectAsState(PtzCameras.get(d.id))
     val extra by remember(d.id) { CameraExtras.observe(d.id) }.collectAsState(CameraExtras.get(d.id))
     val extras by remember(extra) { extra?.controls ?: MutableStateFlow(emptyList()) }.collectAsState()
+    val speaker by remember(d.id) { CameraTalks.observe(d.id) }.collectAsState(CameraTalks.get(d.id))
     val v720Info = remember(d.id) { V720Streams.observe(d.id) }.collectAsState(V720Streams.get(d.id)).value.let { st -> remember(st) { st?.info ?: MutableStateFlow(null) }.collectAsState().value }
 
     fun tell(n: CaptureNotice) { notice = n }
@@ -225,19 +229,24 @@ private fun Page(
 
     // ---- shutter: PV cameras take the picture themselves, onto their card
     val pvReady = d.isOnline && pvState?.connected == true && !pvState.busy
-    val canPhoto = feed != null || (pvReady && pvState?.recording != true)
-    val canRecord = feed?.canRecord == true || pvReady
-    val recording = recorder.recording || (feed == null && pvState?.recording == true)
+    // Action cameras seen only through the player: the same by way of their own controls.
+    val ownPhoto = feed == null && d.isOnline && extras.any { it.key == "photo" }
+    val ownRecord = if (feed == null && d.isOnline) extras.firstOrNull { it.key == "record" } as? ExtraControl.Toggle else null
+    val canPhoto = feed != null || ownPhoto || (pvReady && pvState?.recording != true)
+    val canRecord = feed?.canRecord == true || ownRecord != null || pvReady
+    val recording = recorder.recording || ownRecord?.on == true || (feed == null && pvState?.recording == true)
     fun photo() {
         scope.launch { flash.snapTo(0.7f); flash.animateTo(0f, tween(250)) }
         val f = feed
         if (f != null) scope.launch {
             notice = runCatching { savePhoto(f, name, vm.stampCaptures) }.toNotice(arabic, t("Photo", "الصورة"))
-        } else pv?.let { cam -> pvRun(scope, ::tell, t("Photo taken on the camera's SD card", "تم التقاط صورة على بطاقة الكاميرا")) { cam.takePhoto() } }
+        } else if (ownPhoto) ask("The camera took no photo", "لم تلتقط الكاميرا صورة") { extra?.set("photo"); notice = CaptureNotice(t("Photo taken on the camera", "تم التقاط صورة على الكاميرا")) }
+        else pv?.let { cam -> pvRun(scope, ::tell, t("Photo taken on the camera's SD card", "تم التقاط صورة على بطاقة الكاميرا")) { cam.takePhoto() } }
     }
     fun toggleRecord() {
         val f = feed
-        if (f == null) pv?.let { cam -> pvRun(scope, ::tell) { cam.setRecording(!cam.state.value.recording) } }
+        if (ownRecord != null) set("record", if (ownRecord.on) 0 else 1)
+        else if (f == null) pv?.let { cam -> pvRun(scope, ::tell) { cam.setRecording(!cam.state.value.recording) } }
         // stop() runs on captureScope so leaving the screen mid-save can't cancel it half-way.
         else if (recorder.recording) scope.launch { notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, t("Video", "الفيديو")) }
         else recorder.start(f, name, vm.stampCaptures, vm.soundInVideos) { r -> notice = r.toNotice(arabic, t("Video", "الفيديو")) }
@@ -259,6 +268,7 @@ private fun Page(
         }))
         fun v720(part: V720Part, icon: ImageVector) = add(Option("v720" + part.name, icon, t(part.label, part.labelAr), panel = { V720Controls(d, vm, arabic, talk, part, onNotice = ::tell) }))
         if (v720) v720(V720Part.TALK, Icons.Rounded.Mic)
+        if (speaker != null) add(Option("talk", Icons.Rounded.Mic, t("Talk", "تحدث"), on = talk.talking, panel = { HoldToTalkButton(talk, arabic, enabled = d.isOnline && micCaptureSupported) }))
         if (v720 && v720Info?.hasPtz == true) v720(V720Part.MOVE, Icons.Rounded.OpenWith)
         if (ptz != null) add(Option("move", Icons.Rounded.OpenWith, t("Move", "تحريك"), panel = { PtzControls(d.id, d.isOnline, arabic, onNotice = ::tell) }))
         extras.forEach { c ->

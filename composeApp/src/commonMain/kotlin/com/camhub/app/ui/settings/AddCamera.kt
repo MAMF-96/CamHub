@@ -10,6 +10,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import com.camhub.app.integration.camera.SCOPE_MODELS
 import com.camhub.app.model.CameraProtocol
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.IntegrationHealth
@@ -77,6 +80,11 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.DVRIP -> "كاميرات Xiongmai من تطبيقي XMEye وiCSee (بروتوكول DVRIP)"
     IntegrationKind.GOPRO -> "GoPro HERO5 وHERO7 وHERO9 وغيرها عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.REOLINK -> "كاميرات Reolink الموصولة بالكهرباء دائماً (ليس طرازات البطارية)"
+    IntegrationKind.SCOPE -> "مناظير الأذن وكاميرات الفحص والمجاهر عبر نقطة الاتصال الخاصة بها (تجريبي)"
+    IntegrationKind.AMBARELLA -> "كاميرات SJCAM SJ8 Pro وXiaomi Yi الرياضية وأمثالها عبر شبكة Wi-Fi الخاصة بها (تجريبي)"
+    IntegrationKind.SONY -> "كاميرات Sony Alpha وRX وHX وQX وAction Cam عبر شبكة Wi-Fi الخاصة بها"
+    IntegrationKind.ESEE -> "كاميرات ومسجلات تطبيقي EseeCloud وIP Pro"
+    IntegrationKind.DOORBIRD -> "أجراس الباب DoorBird: صورة وصوت وتحدث"
     IntegrationKind.GO2RTC -> "كل كاميرات خادم go2rtc أو Frigate دفعة واحدة"
 }
 
@@ -160,7 +168,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
                 val failed = st.health as? IntegrationHealth.Failed
                 if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
                 // Lives on its own hotspot: go there.
-                else if (failed != null && st.config.kind.defaultHost.isNotEmpty() && st.config.host == st.config.kind.defaultHost) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
+                else if (failed != null && st.config.kind.defaultHost.isNotEmpty() && (st.config.host == st.config.kind.defaultHost || st.config.kind == IntegrationKind.SCOPE)) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
             }
             Switch(
                 checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
@@ -180,7 +188,7 @@ internal fun isValidHost(host: String): Boolean {
     else Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?").matches(host)
 }
 
-private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK)
+private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK, IntegrationKind.ESEE, IntegrationKind.DOORBIRD)
 
 @Composable
 private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSave: (IntegrationConfig) -> Unit, onDismiss: () -> Unit) {
@@ -224,6 +232,16 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Switch on wireless in the GoPro and join this device's Wi-Fi to it. Name and password are on its screen (Preferences › Connections)."
                             IntegrationKind.REOLINK -> if (arabic) "أدخل عنوان IP للكاميرا وكلمة مرور admin من تطبيق Reolink. المنفذ 9000."
                                 else "Enter the camera's IP and the admin password from the Reolink app. Port 9000."
+                            IntegrationKind.SCOPE -> if (arabic) "اربط Wi-Fi لهذا الجهاز بنقطة اتصال المنظار، ثم اختر نوعه. لكل نوع عنوان ومنفذ خاصان به."
+                                else "Join this device's Wi-Fi to the scope's hotspot, then pick its type. Each has an address and port of its own."
+                            IntegrationKind.AMBARELLA -> if (arabic) "شغّل Wi-Fi في الكاميرا واربط هذا الجهاز بها (كلمة المرور الافتراضية 12345678 لـ SJCAM و1234567890 لـ Yi). المنفذ 7878. أغلق تطبيق الشركة: تقبل الكاميرا هاتفاً واحداً."
+                                else "Switch on the camera's Wi-Fi and join it (factory password 12345678 for SJCAM, 1234567890 for Yi). Port 7878. Close the maker's app: the camera takes one phone at a time."
+                            IntegrationKind.SONY -> if (arabic) "افتح في الكاميرا «التحكم بالهاتف الذكي» (Smart Remote) واربط Wi-Fi لهذا الجهاز بشبكتها؛ كلمة المرور على شاشتها. المنفذ 8080، وفي Action Cam ‏10000."
+                                else "Open Smart Remote (\"Ctrl w/ Smartphone\") on the camera and join its Wi-Fi; the password is on its screen. Port 8080, Action Cam 10000."
+                            IntegrationKind.ESEE -> if (arabic) "أدخل عنوان IP للكاميرا. المنفذ 80. اسم المستخدم admin عادةً، وكلمة المرور هي كلمة الكاميرا في تطبيقها (فارغة غالباً)."
+                                else "Enter the camera's IP. Port 80. The username is usually admin, the password the camera's own from its app (often empty)."
+                            IntegrationKind.DOORBIRD -> if (arabic) "أدخل عنوان IP للجرس واسم مستخدم وكلمة مرور من تطبيق DoorBird، لمستخدم مسموح له بالمشاهدة."
+                                else "Enter the station's IP and a user name and password from the DoorBird app, of a user who may watch."
                             IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554 (أندرويد)، ولقطات على iOS. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
                                 else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554 (Android), snapshots on iOS. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },
@@ -244,6 +262,9 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                             OutlinedTextField(pass, { pass = it }, label = { Text(if (arabic) "كلمة المرور" else "Password") }, singleLine = true,
                                 visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), modifier = Modifier.weight(1f))
                         }
+                    }
+                    if (k == IntegrationKind.SCOPE) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SCOPE_MODELS.forEach { m -> FilterChip(selected = port == m.port.toString(), onClick = { host = m.host; port = m.port.toString() }, label = { Text(m.name) }) }
                     }
                     if (k == IntegrationKind.CAMERA) CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     if (k == IntegrationKind.V720) V720Fields(arabic, v720Id, { v720Id = it }, pass) { pass = it }

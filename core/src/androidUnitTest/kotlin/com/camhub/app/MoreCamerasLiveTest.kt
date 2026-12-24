@@ -1,0 +1,83 @@
+package com.camhub.app
+
+import com.camhub.app.integration.camera.CameraAddress
+import com.camhub.app.integration.camera.EteqTalk
+import com.camhub.app.integration.camera.Esee
+import com.camhub.app.integration.camera.LoginRefusedException
+import com.camhub.app.integration.camera.ScopeSend
+import com.camhub.app.integration.camera.VideoPictures
+import com.camhub.app.integration.camera.sendBytes
+import com.camhub.app.integration.camera.videoCodecOf
+import com.camhub.app.integration.camera.withUdp
+import com.camhub.app.media.VideoToJpeg
+import io.ktor.network.sockets.InetSocketAddress
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.readByteArray
+import org.junit.Assume.assumeTrue
+import java.io.File
+import kotlin.test.Test
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+/** H.264 of the simulated cameras in `tools/camera-sim/more_cameras.py`, bit for bit; there is no decoder here. Only with CAMERA_SIM_LIVE=1. */
+class MoreCamerasLiveTest {
+    private val sample = generateSequence(File("").absoluteFile) { it.parentFile }.map { File(it, "tools/camera-sim/sample.h264") }.first { it.exists() }
+
+    private fun live(block: suspend () -> Unit) { assumeTrue(System.getenv("CAMERA_SIM_LIVE") == "1"); runBlocking { withTimeout(40_000) { block() } } }
+
+    /** Whole and in order: the units, put together, are the sample, over and over. */
+    private fun assertSample(units: List<ByteArray>) {
+        assertEquals(false, videoCodecOf(units.first()))
+        val all = units.reduce(ByteArray::plus)
+        val want = sample.readBytes()
+        assertContentEquals(ByteArray(all.size) { want[it % want.size] }, all)
+    }
+
+    @Test fun scopesThatOnlyAnswer() = live {
+        for (k in listOf(8800, 44506, 8032)) assertTrue(com.camhub.app.integration.camera.scopeAnswer("127.0.0.1", k) != null, "$k")
+    }
+
+    @Test fun eteqThroughLossesAndOverTheEndOfItsNumbers() = live {
+        val units = mutableListOf<ByteArray>()
+        val talk = EteqTalk(VideoPictures { h265, w, h ->
+            assertEquals(Triple(false, 640, 240), Triple(h265, w, h))
+            object : VideoToJpeg { override fun feed(unit: ByteArray): List<ByteArray> { units += unit; return listOf(unit) }; override fun close() {} }
+        })
+        withUdp(0) { s ->
+            val send: ScopeSend = { d, _ -> s.sendBytes(d, InetSocketAddress("127.0.0.2", 1000)) }
+            var packets = 0
+            var next = 0L
+            // More than 256 packets: the numbers begin again.
+            while (packets < 300) {
+                if (System.currentTimeMillis() > next) { talk.knock(send, 0, idle = false); next = System.currentTimeMillis() + 1_000 }
+                val d = withTimeoutOrNull(500) { s.receive().packet.readByteArray() } ?: continue
+                if (d[0].toInt() == 0) packets++
+                talk.feed(d, 1000, send)
+            }
+            talk.bye(send)
+        }
+        assertTrue(units.size > 100, "units: ${units.size}")
+        assertSample(units)
+    }
+
+    @Test fun eseeBothWays() = live {
+        for (port in listOf(8096, 8097)) {
+            val units = mutableListOf<ByteArray>()
+            var sound = 0
+            val a = CameraAddress("esee://admin:cam123@127.0.0.1:$port", Esee.PORT)
+            assertTrue(Esee.answers(a))
+            assertFailsWith<CancellationException> {
+                Esee.watch(a, small = port == 8096, onSound = { sound += it.size }) { v -> units += v.unit; if (units.size == 5) throw CancellationException() }
+            }
+            assertSample(units)
+            assertTrue(sound >= 3_200, "sound: $sound")
+        }
+        assertFailsWith<LoginRefusedException> { Esee.answers(CameraAddress("esee://admin:no@127.0.0.1:8096", Esee.PORT)) }
+        assertEquals(false, Esee.answers(CameraAddress("esee://127.0.0.1:8092", Esee.PORT)), "another web server")
+    }
+}

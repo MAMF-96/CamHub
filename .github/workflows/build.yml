@@ -28,6 +28,7 @@ jobs:
       - name: Tests, with the simulated cameras
         run: |
           pip install --break-system-packages pillow # moving pictures, for the motion alert
+          sudo sysctl -w net.ipv4.ip_unprivileged_port_start=1000 # one kind of borescope answers on UDP 1000
           python3 tools/camera-sim/fake_cameras.py &
           sleep 3
           CAMERA_SIM_LIVE=1 ./gradlew :core:testDebugUnitTest :composeApp:testDebugUnitTest --continue

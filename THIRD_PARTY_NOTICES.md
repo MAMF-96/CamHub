@@ -8,9 +8,12 @@ The Kotlin code of the camera protocols was written for this app, with these pro
 | Jieli CTP | [turbodrone](https://github.com/marshallrichards/turbodrone), Copyright 2025 Marshall Richards | Apache License 2.0 |
 | Jieli CTP | [wifi-drone-connect](https://github.com/seb5594/wifi-drone-connect), Copyright (c) 2026 Sebastian Schmidt | MIT |
 | DVRIP | [python-dvr](https://github.com/OpenIPC/python-dvr), Copyright (c) 2017 Eliot Kent Woodrich | MIT |
-| DVRIP | [go2rtc](https://github.com/AlexxIT/go2rtc), Copyright (c) 2022 Alexey Khit | MIT |
+| DVRIP, EseeCloud, DoorBird, Hikvision talk | [go2rtc](https://github.com/AlexxIT/go2rtc), Copyright (c) 2022 Alexey Khit | MIT |
 | Reolink | [reolink_aio](https://github.com/starkillerOG/reolink_aio), Copyright (c) 2023 starkillerOG | MIT |
 | GoPro | [gopro-py-api](https://github.com/KonradIT/gopro-py-api), Copyright (c) 2017 Konrad Iturbe | MIT |
+| Scopes, port 1000 | [eteq-gardner-bender-wifi-borescope](https://github.com/HankFordham/eteq-gardner-bender-wifi-borescope), Copyright (c) 2026 eteq-cam contributors | MIT |
+| Scopes, NE3 | [NE3-Scope](https://github.com/haxko/NE3-Scope) | WTFPL 2 |
+| Scopes, Soulear | [EndoscopeViewerWIN](https://github.com/revjmoney/EndoscopeViewerWIN), Copyright (c) 2026 revjmoney | MIT |
 
 Fonts and icons: see `composeApp/src/commonMain/composeResources/files/licenses/`.
 

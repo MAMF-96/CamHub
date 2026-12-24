@@ -15,6 +15,11 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 | XMEye camera (`DVRIP`) | Xiongmai cameras and recorders (XMEye, iCSee) | 34567 |
 | GoPro (`GOPRO`) | HERO5, HERO7, HERO9 and others on their own Wi-Fi | 80 (host 10.5.5.9) |
 | Reolink (`REOLINK`) | Mains-powered Reolink cameras | 9000 |
+| Ear scope / borescope (`SCOPE`) | Wi-Fi ear scopes, borescopes and microscopes on their own hotspot; the port tells the type, see below | 8032 |
+| Action camera (`AMBARELLA`) | SJCAM SJ8 Pro, Xiaomi Yi and others with an Ambarella chip, on their own Wi-Fi | 7878 (host 192.168.42.1) |
+| Sony camera (`SONY`) | Alpha, RX, HX, QX, Action Cam with the Camera Remote API (Smart Remote), on their own Wi-Fi | 8080, Action Cam 10000 (host 192.168.122.1) |
+| EseeCloud camera (`ESEE`) | Cameras and recorders of the EseeCloud and IP Pro apps (dvr163) | 80 |
+| DoorBird (`DOORBIRD`) | DoorBird door stations | 80 |
 | go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554 (Android), JPEG stills | 1984 |
 
 ## IP, ONVIF and MJPEG
@@ -29,6 +34,8 @@ Two IP cameras get their own controls under the picture:
 | "IP Webcam" Android app | IP camera, port 8080 | Torch, front camera, night vision, focus |
 
 ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (protocol Auto or ONVIF).
+
+**Hikvision** and others with ISAPI: with user name and password set, and a loudspeaker with G.711 in the camera, the strip gets **Talk**.
 
 **Tapo**: first make a "Camera Account" in the Tapo app (camera settings, Advanced). Use it as user name and password.
 
@@ -50,6 +57,33 @@ None of these was ever tried on a real camera, only against `tools/camera-sim/ra
 
 XMEye and Reolink lock the account after several wrong passwords, so after a refusal the app tries again only every 10 minutes, or at once with a new password.
 
+## Scopes, action cameras, Sony, EseeCloud, DoorBird
+
+None of these was ever tried on a real camera, only against `tools/camera-sim/more_cameras.py`.
+
+| | Works in the simulator | Not included |
+|---|---|---|
+| Ear scopes, borescopes | Picture; battery of Soulear and EarVision types | Light brightness, buttons on the handle. EarVision types with a hidden hotspot, which their app opens over Bluetooth |
+| Action camera | Battery, photo, record. The picture is RTSP and was not simulated | Files on the card, settings |
+| Sony | Picture, battery, photo, record | Zoom, settings, files on the card |
+| EseeCloud | H.264 video (H.265 built in, untried), G.711 sound, HD/SD | Recorders with several cameras: the first only |
+| DoorBird | Picture, sound, talking, light | Opening the door, left out on purpose: the app has no lock of its own |
+
+Types of scopes, by port:
+
+| Port | Address | Apps |
+|---|---|---|
+| 8032 | 192.168.0.10 | Wifiview |
+| 8031 | 192.168.10.123 | iTiMO |
+| 10005 | 192.168.1.1 | Soulear, inskam |
+| 8800 | 192.168.169.1 | HNDEC NE3 |
+| 44506 | 192.168.1.1 | HNDEC NE7 |
+| 61501 | 192.168.1.1 | EarVision |
+| 20000 | 192.168.29.1 | Maxsee, MAX-VIEW |
+| 1000 | 192.168.2.103 | WIFI TOOL (H.264) |
+| 8030 | 192.168.10.123 | Depstech |
+| 7060 | 192.168.10.123 | Older borescopes (TCP) |
+
 ## Automatic recording
 
 | | |
@@ -57,7 +91,7 @@ XMEye and Reolink lock the account after several wrong passwords, so after a ref
 | Cameras | Every camera with a picture stream or snapshots. Not RTSP-only cameras (PV) |
 | Android | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
 | iOS | Only while the app is open: iOS gives apps no lasting background time |
-| Files | AVI, up to 5 pictures a second, with sound from V720, Z-IoT and XMEye cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
+| Files | AVI, up to 5 pictures a second, with sound from V720, Z-IoT, XMEye, EseeCloud and DoorBird cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
 
 Night boost changes only what is shown, not what is saved.
 
@@ -109,4 +143,4 @@ Format the card from the camera panel (Format SD on V720) when you can. Novatek 
 
 ## Not hardware-verified
 
-Only V720 live view was verified on a real device. Everything else, all cameras added in 1.4.0 included, was tested against simulators and recorded fixtures.
+Only V720 live view was verified on a real device. Everything else, all cameras added in 1.4.0 and 1.5.0 included, was tested against simulators and recorded fixtures.

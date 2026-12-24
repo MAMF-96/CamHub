@@ -1,0 +1,363 @@
+"""The cameras of version 1.5.0, for fake_cameras.py; written from descriptions of the protocols, never compared with real ones. All bind 127.0.0.1.
+
+  - Ear scopes and borescopes, UDP: OV780 / eTEQ :1000 (H.264, needs leave to bind a low port), Wifiview :8032, Soulear :10005 + :10006,
+    NE3 :8800, NE7 :44506, EarVision :61501 + :61500, JoyHonest :20000 (video to :10900 of the client), Depstech :8030; TCP :7060.
+  - Ambarella action camera (SJCAM, Yi), TCP :7878, commands only: its RTSP picture is not simulated.
+  - DoorBird on HTTP :8095; EseeCloud "bubble" on :8096 and "livestream" on :8097; Sony Camera Remote API on :8098;
+    Hikvision-like camera with a loudspeaker on :8099. Logins admin / cam123.
+What they were told is in STATE of raw_cameras.py: GET http://127.0.0.1:8093/sim/state.
+"""
+import base64, hashlib, json, os, re, socket, struct, threading, time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from raw_cameras import STATE, UNITS, exactly, is_key, serve_tcp
+
+USER, PASSWORD = "admin", "cam123"
+for k in ("eteq", "ne3", "scope", "ambarella", "doorbird", "esee", "sony", "hikvision"): STATE[k] = []
+
+def udp(name, port, run, host="127.0.0.1"):
+    sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try: sk.bind((host, port))
+    except OSError as e: return print(name, "sim on", port, "disabled:", e, flush=True)
+    print(name, "sim on", port, flush=True)
+    threading.Thread(target=run, args=(sk,), daemon=True).start()
+
+def pieces(b, n): return [b[i:i + n] for i in range(0, len(b), n)]
+
+def pushing(hello, pictures, off=None, seconds=3.0):
+    """A camera that sends for a while after each hello: pictures(n) gives the datagrams of picture n."""
+    def run(sk):
+        s = {"to": None, "until": 0.0}
+        def film():
+            n = 0
+            while True:
+                time.sleep(0.1)
+                if time.time() > s["until"]: continue
+                for d in pictures(n):
+                    try: sk.sendto(d, s["to"])
+                    except OSError: pass
+                n += 1
+        threading.Thread(target=film, daemon=True).start()
+        while True:
+            d, a = sk.recvfrom(4096)
+            if hello(d): s.update(to=a, until=time.time() + seconds)
+            elif off and off(d): s["until"] = 0
+    return run
+
+HELLO = b"\x99\x99\x01\x00" + bytes(20)
+def wifiview(jpeg):
+    def pictures(n):
+        f = jpeg(n)
+        return [struct.pack("<BBBBIHHHHII", 0x66, 1, 1, 0, len(f), 320, 180, i, len(p), 0, 0) + p for i, p in enumerate(pieces(f, 1400))]
+    return pushing(lambda d: d == HELLO, pictures)
+
+def depstech(jpeg):
+    def pictures(n):
+        f = bytearray(jpeg(n)); size = len(f); i = (((((n ^ size) + (size | 1)) & 0xFFFFFFFF) ^ size) % size); f[i] ^= 0xFF
+        out = []
+        for k, p in enumerate(pieces(bytes(f), 1390)):
+            h = bytearray(51); h[2] = 3; struct.pack_into("<I", h, 0x1D, size); struct.pack_into("<H", h, 0x21, k + 1); struct.pack_into("<I", h, 0x27, n); out.append(bytes(h) + p)
+        return out
+    return pushing(lambda d: d == HELLO, pictures)
+
+def ne7(jpeg):
+    def pictures(n):
+        ps = pieces(jpeg(n) + b"\0\0\0", 1000)
+        return [bytes([n & 255, 1 if i == len(ps) - 1 else 0, i + 1, 0]) + p for i, p in enumerate(ps)]
+    return pushing(lambda d: d == b"\x20\x36", pictures, seconds=600)
+
+def earvision(jpeg):
+    def pictures(n):
+        ps = pieces(jpeg(n), 1000)
+        return [bytes([n & 255, i, len(ps)]) + struct.pack("<f", 12.5) + bytes(17) + p for i, p in enumerate(ps)]
+    return pushing(lambda d: d == b"\x20\x01", pictures, off=lambda d: d == b"\x20\x02")
+
+def earvision_control(sk):
+    while True:
+        d, a = sk.recvfrom(100)
+        if d == b"\x10\x01": sk.sendto(b"\x10\x01" + json.dumps({"battery_percentage": 64, "width": 320}).encode(), a)
+
+SOULEAR = {"to": None, "until": 0.0}
+def soulear_reply(d, a, sk, payload=b""): sk.sendto(d[:8] + b"\x01\0" + struct.pack("<H", len(payload)) + payload, a)
+def soulear(sk):
+    while True:
+        d, a = sk.recvfrom(1000)
+        if d[:4] != b"\xee\xff\xee\xff": continue
+        if struct.unpack_from("<H", d, 6)[0] == 1:
+            p = bytearray(0x80); p[1:9] = b"SoulSim\0"; struct.pack_into("<H", p, 0x77, 58 << 9); soulear_reply(d, a, sk, bytes(p))
+def soulear_video(jpeg):
+    def run(sk):
+        def film():
+            n = seq = 0
+            while True:
+                time.sleep(0.1)
+                if time.time() > SOULEAR["until"]: continue
+                ps = pieces(jpeg(n), 1000)
+                for i, p in enumerate(ps):
+                    sk.sendto(struct.pack("<BBBBBBIHhh", 1, seq & 255, n & 255, i == len(ps) - 1, len(ps), 0, 0, 0, 320, 180) + p, SOULEAR["to"]); seq += 1
+                n += 1
+        threading.Thread(target=film, daemon=True).start()
+        while True:
+            d, a = sk.recvfrom(1000)
+            if d[:4] == b"\xee\xff\xee\xff" and struct.unpack_from("<H", d, 6)[0] == 4: SOULEAR.update(to=(a[0], struct.unpack_from("<H", d, 12)[0]), until=time.time() + 60); soulear_reply(d, a, sk)
+    return run
+
+def without_header(j):
+    """Only the picture data, as the NE3 sends it (its own has no colour subsampling: this one, put together again, is no pretty sight)."""
+    i = 2
+    while True:
+        m, n = j[i + 1], struct.unpack_from(">H", j, i + 2)[0]
+        if m == 0xDA: return j[i + 2 + n:-2]
+        i += 2 + n
+
+def ne3(jpeg):
+    """Sends the next picture only when the last one was confirmed and the next asked for."""
+    def run(sk):
+        def send(n, a):
+            f = without_header(jpeg(n)); ps = pieces(f, 1024)
+            for i in [*range(1, len(ps)), 0]:   # out of order
+                sk.sendto(struct.pack("<BBH4xQQ8xIIIHHB7x", 0x93, 1, 56 + len(ps[i]), n, n, i, len(ps), len(f), 320, 176, 50) + ps[i] + (b"00012 0345" if i == 0 and len(ps[i]) == 1024 else b""), a)
+        while True:
+            d, a = sk.recvfrom(2000)
+            if d == b"\xef\0\4\0": send(0, a); continue
+            if d[:2] != b"\xef\x02" or struct.unpack_from("<H", d, 2)[0] != len(d) or d[4:8] != b"\2\2\0\1": STATE["ne3"].append("bad " + d.hex()); continue
+            count, = struct.unpack_from("<Q", d, 8); at = 32; done = None
+            for _ in range(count):
+                n, kind, size = struct.unpack_from("<QII", d, at); at += size
+                if kind == 1: done = n
+                elif kind == 3 and done == n - 1: time.sleep(0.05); send(n, a)
+    return run
+
+def joyhonest(jpeg):
+    def run(sk):
+        s = {"to": None, "until": 0.0, "got": []}
+        out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        def film():
+            n = 0
+            while True:
+                time.sleep(0.1)
+                if time.time() > s["until"]: continue
+                ps = pieces(jpeg(n), 1200); n += 1; order = list(range(len(ps)))
+                if len(ps) > 1: order[0], order[1] = 1, 0
+                for i in order: out.sendto(struct.pack("<HBB4x", 7, len(ps), i) + (bytes(16) if i == 0 else b"") + ps[i] + (bytes(3) if i == len(ps) - 1 else b""), (s["to"], 10900))
+        threading.Thread(target=film, daemon=True).start()
+        while True:
+            d, a = sk.recvfrom(100)
+            if d[:5] != b"JHCMD": continue
+            s["got"].append(d[5:])
+            if d[5:] == b"\xd0\x01" and b"\x20\x00" in s["got"]: s.update(to=a[0], until=time.time() + 4)
+            elif d[5:] == b"\xd0\x02": s.update(until=0, got=[])
+    return run
+
+def borescope(jpeg):
+    def client(sk):
+        n = 0
+        while True:
+            f = bytearray(jpeg(n)); n += 1; f[len(f) // 2] ^= 0xFF
+            sk.sendall(b"BoundaryS" + bytes(4) + struct.pack("<I", len(f)) + bytes(24) + bytes(f) + b"BoundaryE"); time.sleep(0.1)
+    return client
+
+# ---------------------------------------------------------------- eTEQ / OV780
+def item(k, v): v = v if isinstance(v, bytes) else v.encode(); return b"%02x%06x" % (len(k), len(v)) + k.encode() + v
+def eteq(sk, told=None):
+    """Every packet has to be confirmed; every 10th is held back once, and comes again with zeros in front, as from the real one."""
+    told = STATE["eteq"] if told is None else told
+    lock = threading.Lock(); s = {}
+    def fresh(a): s.update(to=a, seq=0, expected=0, open={}, video=False, sent=0)
+    fresh(None)
+    def raw(b): sk.sendto(b, s["to"])
+    def say(code, body):
+        while len(s["open"]) >= 24 and s["to"]: time.sleep(0.005)
+        with lock:
+            m = b"0010" + code + b"%06x" % len(body) + body; n = s["seq"]; s["seq"] = (n + 1) & 255; s["open"][n] = (m, time.time()); s["sent"] += 1
+            if s["sent"] % 10: raw(bytes([0, n, s["expected"], 0x76]) + m)
+    def again():
+        while True:
+            time.sleep(0.02)
+            with lock:
+                for n, (m, t) in list(s["open"].items()):
+                    if time.time() - t > 5: s["open"].clear(); s["video"] = False; break
+                    if time.time() - t > 0.06: raw(bytes([0, n, s["expected"], 0x76]) + bytes(4) + m[4:])
+    def film():
+        i = 0
+        while True:
+            time.sleep(0.033)
+            if not s["video"]: i = 0; continue
+            u = UNITS[i % len(UNITS)]
+            for k, p in enumerate(pieces(u, 929)):
+                say(b"0011", item("Ret", "1") + item("Type", "Video") + item("Info", struct.pack(">7I", 0 if is_key(u) and k == 0 else 2, len(u) if k == 0 else 0, i, k, 0, i * 33, 0)) + item("Data", p))
+            i += 1
+    for f in (again, film): threading.Thread(target=f, daemon=True).start()
+    while True:
+        d, a = sk.recvfrom(2000)
+        if len(d) < 4 or d[3] != 0x76: continue
+        if a != s["to"] or (d[0] == 0 and d[1] == 0 and b"AllInfo" in d and s["expected"] > 1):
+            with lock: fresh(a)
+        with lock:
+            for n in list(s["open"]):
+                if (d[2] - n - 1) & 255 < 128: del s["open"][n]
+            if d[0] == 2 and d[1] in s["open"]: told.append("nack"); raw(bytes([0, d[1], s["expected"], 0x76]) + bytes(4) + s["open"][d[1]][0][4:])
+            if d[0] != 0: continue
+            new = d[1] == s["expected"]
+            if new: s["expected"] = (s["expected"] + 1) & 255
+            raw(bytes([1, d[1], s["expected"], 0x76]))
+        if not new: continue
+        m = d[4:]; code = m[4:8]
+        if code == b"0008": threading.Thread(target=say, args=(b"0009", item("AllInfo", bytes(692))), daemon=True).start()
+        elif code == b"0006":
+            on = b"Video1" in m; told.append("start" if on else "stop"); say(b"0007", item("Ret", "1")); s["video"] = on
+        elif code == b"0015": threading.Thread(target=say, args=(b"0016", item("Video", "0")), daemon=True).start()
+
+# ---------------------------------------------------------------- Ambarella
+def ambarella(sk):
+    token, on, decoder, text = 0, False, json.JSONDecoder(), ""
+    while True:
+        b = sk.recv(4096)
+        if not b: return
+        text += b.decode()
+        while text:
+            try: o, n = decoder.raw_decode(text)
+            except ValueError: break
+            text = text[n:]; i = o["msg_id"]; r = {"rval": 0, "msg_id": i}; extra = b""
+            if i == 257: token = 5; r["param"] = token
+            elif o["token"] != token or not token: r["rval"] = -4
+            elif i == 13: r.update(type="battery", param="45")
+            elif i == 11: r.update(brand="SJCAM", model="SJ8 {Sim}")
+            elif i in (513, 514): on = i == 513
+            if i not in (13,): STATE["ambarella"].append(str(i) + (" " + o["param"] if isinstance(o.get("param"), str) else ""))
+            if i == 769: extra = b'{"msg_id":7,"type":"photo_taken","param":"/tmp/SD0/a.jpg"}'
+            # An event in front, everything in one go.
+            sk.sendall(b'{ "msg_id": 7, "type": "vf_start" }' + json.dumps(r).encode() + extra)
+
+# ---------------------------------------------------------------- over HTTP
+class Quiet(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    def log_message(self, *a): pass
+    def reply(self, body, kind="application/json", status=200, *more):
+        self.send_response(status); self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+        for k, v in more: self.send_header(k, v)
+        self.end_headers(); self.wfile.write(body)
+    def endless(self, kind):
+        self.send_response(200); self.send_header("Content-Type", kind); self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
+
+def loudness(b): return sum(1 for x in b if x not in (0xFF, 0x7F, 0xD5, 0x55))
+
+def doorbird(jpeg):
+    class DoorBird(Quiet):
+        def allowed(self):
+            if self.headers.get("Authorization") == "Basic " + base64.b64encode(f"{USER}:{PASSWORD}".encode()).decode(): return True
+            self.reply(b"", status=401); return False
+        def do_GET(self):
+            if not self.path.startswith("/bha-api/"): return self.reply(b"", "text/plain", 404)
+            if not self.allowed(): return
+            what = self.path[9:]
+            if what == "info.cgi": return self.reply(json.dumps({"BHA": {"RETURNCODE": "1", "VERSION": [{"FIRMWARE": "000109", "DEVICE-TYPE": "DoorBird Sim"}]}}).encode())
+            STATE["doorbird"].append(what)
+            if what == "video.cgi":
+                self.endless("multipart/x-mixed-replace; boundary=my-boundary"); n = 0
+                while True:
+                    f = jpeg(n); n += 1
+                    self.wfile.write(b"--my-boundary\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(f) + f + b"\r\n"); time.sleep(0.1)
+            if what == "audio-receive.cgi":
+                self.endless("audio/basic")
+                while True: self.wfile.write(b"\x20" * 400); time.sleep(0.05)
+            self.reply(b'{"BHA":{"RETURNCODE":"1"}}')
+        def do_POST(self):
+            if self.path != f"/bha-api/audio-transmit.cgi?http-user={USER}&http-password={PASSWORD}": return self.reply(b"", status=401)
+            b = self.rfile.read(1280); STATE["doorbird"].append("heard %d" % loudness(b)); self.close_connection = True
+    return DoorBird
+
+def bubble(jpeg):
+    def packet(cmd, body): return b"\xaa" + struct.pack(">IBI", 5 + len(body), cmd, 1) + body
+    def client(sk):
+        head = b""
+        while not head.endswith(b"\r\n\r\n"): head += exactly(sk, 1)
+        path = head.split()[1].decode()
+        m = re.match(r"/bubble/live\?ch=0&stream=([01])$", path)
+        if not m: return sk.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        sk.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: video/bubble\r\nContent-Length: -1\r\n\r\n")
+        sk.sendall((b'<bubble version="1.0" vin="1"><vin0 stream="2">\n<stream0 name="720p.264" size="320x176" x1="yes" />\n<stream1 name="360p.264" size="320x176" x1="yes" />\n<vin0>\n</bubble>').ljust(1024, b"\0"))
+        def read():
+            h = exactly(sk, 1)
+            while h == b"\0": h = exactly(sk, 1)
+            size, cmd, _ = struct.unpack(">IBI", exactly(sk, 9)); return cmd, exactly(sk, size - 5)
+        cmd, b = read()
+        ok = cmd == 0 and b[8:28].rstrip(b"\0") == USER.encode() and b[28:48].rstrip(b"\0") == PASSWORD.encode()
+        STATE["esee"].append("login " + ("ok" if ok else "refused"))
+        sk.sendall(packet(0, struct.pack(">I", 40) + b"\3\0\0\0" + bytes([ok]) + bytes(35)))
+        if not ok: return
+        cmd, b = read(); STATE["esee"].append("stream %d" % struct.unpack_from("<I", b, 4)[0]); i = 0
+        while cmd == 10:
+            u = UNITS[i % len(UNITS)]; i += 1
+            sk.sendall(packet(1, struct.pack(">IBB", len(u), 1 if is_key(u) else 2, 0) + u) + packet(1, struct.pack(">IBB", 836, 0, 0) + bytes(36) + b"\x20" * 800)); time.sleep(0.1)
+    return client
+
+def livestream(jpeg):
+    def rtp(kind, i, body): b = struct.pack(">BBHII", 0x80, 0x80 | kind, i & 65535, i * 100000, 1) + body; return b"$\0\0\0" + struct.pack(">I", len(b)) + b
+    def client(sk):
+        head = b""
+        while not head.endswith(b"\r\n\r\n"): head += exactly(sk, 1)
+        path = head.split()[1]
+        if path not in (b"/livestream/11", b"/livestream/12"): return sk.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")
+        sk.sendall(b"HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n\r\nv=0\r\nm=video 96 H264/90000\r\na=x\r\nm=audio 97 G711/8000\r\n\r\n"); i = 0
+        while True: sk.sendall(rtp(96, i, UNITS[i % len(UNITS)]) + rtp(97, i, b"\x20" * 800)); i += 1; time.sleep(0.1)
+    return client
+
+SONY = {"rec": False, "mode": "movie", "movie": False, "event": 0}
+def sony(jpeg):
+    class Sony(Quiet):
+        def do_GET(self):
+            if self.path != "/liveview": return self.reply(b"", status=404)
+            self.endless("application/octet-stream"); n = 0
+            while True:
+                f = jpeg(n); n += 1; pad = -len(f) % 4
+                def part(kind, body, pad): return struct.pack(">BBHI", 0xFF, kind, n & 65535, n * 100) + b"\x24\x35\x68\x79" + len(body).to_bytes(3, "big") + bytes([pad]) + bytes(120) + body + bytes(pad)
+                self.wfile.write(part(2, bytes(16), 0) + part(1, f, pad)); time.sleep(0.1)
+        def do_POST(self):
+            o = json.loads(self.rfile.read(int(self.headers["Content-Length"]))); m, s = o["method"], SONY
+            if self.path != "/sony/camera" or o["version"] not in (("1.0", "1.2") if m == "getEvent" else ("1.0",)): return self.reply(b'{"error":[14,"Unsupported Version"],"id":1}')
+            if m not in ("getAvailableApiList", "getEvent"): STATE["sony"].append(m + "".join(" %s" % p for p in o["params"]))
+            can = ["getAvailableApiList", "startRecMode", "getEvent"] + (["startLiveview", "stopLiveview", "setShootMode"] + (["startMovieRec", "stopMovieRec"] if s["mode"] == "movie" else ["actTakePicture"]) if s["rec"] else [])
+            if m not in can and m != "awaitTakePicture": return self.reply(b'{"error":[1,"Not Available Now"],"id":1}')
+            r = [0]
+            if m == "getAvailableApiList": r = [can]
+            elif m == "startRecMode": s["rec"] = True
+            elif m == "startLiveview": r = ["http://127.0.0.1:8098/liveview"]
+            elif m == "setShootMode": s["mode"] = o["params"][0]
+            elif m == "actTakePicture": return self.reply(b'{"error":[40403,"Still Capturing Not Finished"],"id":1}')
+            elif m == "awaitTakePicture": r = [["http://127.0.0.1:8098/a.jpg"]]
+            elif m in ("startMovieRec", "stopMovieRec"): s["movie"] = m[2:4] == "ar"
+            elif m == "getEvent": r = [{"type": "availableApiList", "names": can}, {"type": "cameraStatus", "cameraStatus": "MovieRecording" if s["movie"] else "IDLE"}, None, [], {"type": "shootMode", "currentShootMode": s["mode"]}, {"type": "batteryInfo", "batteryInfo": [{"batteryID": "externalBattery1", "levelNumer": -1, "levelDenom": -1}, {"batteryID": "NP-Sim", "levelNumer": 3, "levelDenom": 4}]}]
+            self.reply(json.dumps({"result": r, "id": 1}).encode())
+    return Sony
+
+def hikvision(jpeg):
+    base = "/ISAPI/System/TwoWayAudio/channels"
+    class Hikvision(Quiet):
+        opened = False
+        def allowed(self):
+            h = self.headers.get("Authorization", ""); f = dict(re.findall(r'(\w+)="?([^",]+)"?', h)); md = lambda t: hashlib.md5(t.encode()).hexdigest()
+            if h.startswith("Digest") and f.get("uri") == self.path and f.get("response") == md(":".join([md(f"{USER}:SimCam:{PASSWORD}"), f["nonce"], f["nc"], f["cnonce"], "auth", md(self.command + ":" + self.path)])): return True
+            self.reply(b"", "text/plain", 401, ("WWW-Authenticate", 'Digest realm="SimCam", qop="auth", nonce="%x"' % int(time.time())), ("WWW-Authenticate", 'Basic realm="SimCam"')); return False
+        def do_GET(self):
+            if self.path not in (base, "/snapshot.jpg"): return self.reply(b"", "text/plain", 404)
+            if not self.allowed(): return
+            if self.path == base: self.reply(b'<?xml version="1.0"?><TwoWayAudioChannelList version="2.0"><TwoWayAudioChannel version="2.0">\n<id>1</id><enabled>true</enabled><audioCompressionType>G.711ulaw</audioCompressionType></TwoWayAudioChannel></TwoWayAudioChannelList>', "application/xml")
+            else: self.reply(jpeg(int(time.time() * 5)), "image/jpeg")
+        def do_PUT(self):
+            if not self.allowed(): return
+            what = self.path[len(base):]; H = Hikvision
+            STATE["hikvision"].append(what)
+            if what == "/1/open" and not H.opened or what == "/1/close": H.opened = what == "/1/open"; return self.reply(b"<ok/>", "application/xml")
+            if what == "/1/audioData" and H.opened and self.headers["Content-Length"] == "0":
+                self.endless("application/octet-stream"); self.wfile.flush(); return STATE["hikvision"].append("heard %d" % loudness(self.rfile.read(1280)))
+            self.reply(b"", status=403)
+    return Hikvision
+
+def start(jpeg):
+    udp("second eteq", 1000, lambda sk: eteq(sk, []), "127.0.0.2")   # for the test in core, which may run beside the others: it serves one client
+    for name, port, run in (("wifiview", 8032, wifiview(jpeg)), ("depstech", 8030, depstech(jpeg)), ("ne7", 44506, ne7(jpeg)), ("ne3", 8800, ne3(jpeg)), ("earvision", 61501, earvision(jpeg)), ("earvision control", 61500, earvision_control),
+                            ("soulear", 10005, soulear), ("soulear video", 10006, soulear_video(jpeg)), ("joyhonest", 20000, joyhonest(jpeg)), ("eteq", 1000, eteq)): udp(name, port, run)
+    for name, port, client in (("borescope", 7060, borescope(jpeg)), ("ambarella", 7878, ambarella), ("bubble", 8096, bubble(jpeg)), ("livestream", 8097, livestream(jpeg))): serve_tcp(name, port, client)
+    for name, port, handler in (("doorbird", 8095, doorbird), ("sony", 8098, sony), ("hikvision", 8099, hikvision)):
+        try: threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", port), handler(jpeg)).serve_forever, daemon=True).start()
+        except OSError as e: print(name, "sim disabled:", e, flush=True)

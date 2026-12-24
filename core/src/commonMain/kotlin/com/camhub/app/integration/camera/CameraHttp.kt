@@ -63,7 +63,7 @@ private class Handled<T>(val value: T)
  * once with RFC 2617 Digest. Credentials are only used when the URL host equals [credentialHost]
  * (when given), and redirects are never followed, so a camera cannot bounce them to another host.
  */
-private suspend fun <T> authenticatedGet(
+internal suspend fun <T> authenticatedGet(
     http: HttpClient,
     url: String,
     credentialHost: String?,
@@ -130,10 +130,14 @@ fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): 
     "dvrip" -> dvripFrames(url)
     "reolink" -> reolinkFrames(url)
     "gopro" -> goProFrames(http, url)
+    "scope" -> scopeFrames(url)
+    "esee" -> eseeFrames(url)
+    "doorbird" -> doorBirdFrames(http, url, credentialHost)
+    "sony" -> sonyFrames(http, url)
     else -> httpMjpegFrames(http, url, credentialHost)
 }
 
-private fun httpMjpegFrames(http: HttpClient, url: String, credentialHost: String?): Flow<ByteArray> = channelFlow {
+internal fun httpMjpegFrames(http: HttpClient, url: String, credentialHost: String?): Flow<ByteArray> = channelFlow {
     authenticatedGet(
         http, url, credentialHost,
         {

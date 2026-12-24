@@ -131,6 +131,8 @@ class DeviceSmokeTest {
         tap { text("Add camera") }
         text("1 online of 1", 120_000)
         screenshot("add_camera")
+        // Shown while the search still runs; removed now, the search would end with nothing and go on to hotspots.
+        text("Add camera", 60_000)
         remove()
     }
 
@@ -303,6 +305,15 @@ class DeviceSmokeTest {
         desc("Camera battery 81%")
         photo("gopro")
         record("gopro_recorded")
+        back()
+        addCamera(IntegrationKind.ESEE.label, "Yard", 2 to "8097")
+        openLast("Yard")
+        photo("esee")
+        back()
+        // The one ear scope with video instead of single pictures; the types are chips.
+        addCamera(IntegrationKind.SCOPE.label, "Ear", 2 to "1000") { text("WIFI TOOL") }
+        openLast("Ear")
+        photo("scope")
         back()
     }
 

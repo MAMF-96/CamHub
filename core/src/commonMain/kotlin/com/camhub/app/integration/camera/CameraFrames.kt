@@ -68,12 +68,12 @@ object CameraFrames {
         return shared.updateAndGet { m -> if (key in m) m else m + (key to open(key, device.ipAddress)) }.getValue(key)
     }
 
-    /** Microphone of [device] (16-bit, 8 kHz, one channel), or null when it has none we can read. Z-IoT and XMEye: only heard while somebody reads the pictures. */
+    /** Microphone of [device] (16-bit, 8 kHz, one channel), or null when it has none we can read. All but V720: only heard while somebody reads the pictures. */
     fun sounds(device: SmartDevice): Flow<ShortArray>? {
         val url = device.streamUrl
         return when {
             device.streamKind == CameraStreamKind.V720 -> V720Streams.observe(device.id).flatMapLatest { it?.audio ?: emptyFlow() }
-            device.streamKind == CameraStreamKind.MJPEG && device.hasAudio == true && url != null && (url.startsWith("rtsp://") || url.startsWith("dvrip://")) -> RtspSounds.of(url)
+            device.streamKind == CameraStreamKind.MJPEG && device.hasAudio == true && url != null && !url.startsWith("http") -> RtspSounds.of(url)
             else -> null
         }
     }

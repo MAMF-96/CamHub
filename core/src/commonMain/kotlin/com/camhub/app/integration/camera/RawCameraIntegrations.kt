@@ -2,6 +2,7 @@ package com.camhub.app.integration.camera
 
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraProbeOptions
+import com.camhub.app.discovery.FixedAddress
 import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.VendorCameraProbe
@@ -10,6 +11,7 @@ import com.camhub.app.integration.camera.pv.PvFile
 import com.camhub.app.integration.camera.pv.PvTransfer
 import com.camhub.app.integration.deviceId
 import com.camhub.app.integration.net.TcpConnector
+import com.camhub.app.integration.str
 import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.DeviceCommand
 import com.camhub.app.model.IntegrationConfig
@@ -18,8 +20,16 @@ import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.currentTimeMillis
 import io.ktor.client.HttpClient
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -239,19 +249,160 @@ class GoProIntegration(config: IntegrationConfig, logger: DebugLogger, http: Htt
 internal suspend fun findGoPro(http: HttpClient, host: String, port: Int): FoundCamera? =
     runCatchingCancellable { GoPro(http, host, port).let { it.isOpen(); FoundCamera.of(FoundCameraKind.GOPRO, host, port, it.model ?: IntegrationKind.GOPRO.label) } }.getOrNull()
 
-/** Cameras with a TCP port of their own: XMEye, Reolink, Jieli. */
+/** Cameras with a TCP port of their own (XMEye, Reolink, Jieli), and those with their own kind of web server. */
 class RawCameraProbe(private val o: CameraProbeOptions) : VendorCameraProbe {
     override suspend fun probe(host: String, selector: TcpConnector): FoundCamera? {
         fun CoroutineScope.open(port: Int) = async { withTimeoutOrNull(o.tcpTimeoutMs) { runCatchingCancellable { selector.connect(host, port).close() }.getOrNull() } != null }
         // Playing already: it serves one client.
         val playing = RtspJpegActivity.isActive("jieli://$host:${o.jieliPort}")
-        val (dvrip, reolink, jieli) = coroutineScope { listOf(open(o.dvripPort), open(o.reolinkPort), if (playing) async { false } else open(o.jieliPort)).awaitAll() }
+        val (dvrip, reolink, jieli, web) = coroutineScope { listOf(open(o.dvripPort), open(o.reolinkPort), if (playing) async { false } else open(o.jieliPort), open(o.webPort)).awaitAll() }
         return when {
             // Nothing is sent to it: the only way to make it speak is a login, and failed ones may lock it.
             dvrip -> FoundCamera.of(FoundCameraKind.DVRIP, host, o.dvripPort, "XMEye camera")
             reolink && runCatchingCancellable { withTcp(host, o.reolinkPort) { Reolink.nonce(it) } }.isSuccess -> FoundCamera.of(FoundCameraKind.REOLINK, host, o.reolinkPort, "Reolink camera")
             jieli && runCatchingCancellable { Jieli.answers(host, o.jieliPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.JIELI, host, o.jieliPort, "Jieli camera")
+            web && runCatchingCancellable { DoorBird.looksLike(host, o.webPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.DOORBIRD, host, o.webPort, "DoorBird")
+            // Asking for the login is an answer too.
+            web && runCatchingCancellable { Esee.answers(CameraAddress("esee://$host:${o.webPort}", o.webPort)) }.getOrElse { it is LoginRefusedException } -> FoundCamera.of(FoundCameraKind.ESEE, host, o.webPort, "EseeCloud camera")
             else -> null
         }
     }
+}
+
+class ScopeIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "scope", intervalMs = 20_000) {
+    override suspend fun check() {
+        val a = scopeAnswer(config.host, config.port) ?: throw CameraHttpException("Camera not answering")
+        a.battery?.let { ScopeBatteries.set(config.host, it) }
+    }
+
+    override fun camera() = super.camera().copy(batteryPercent = ScopeBatteries.get(config.host))
+}
+
+class EseeIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "esee", intervalMs = 20_000) {
+    override suspend fun check() {
+        if (!Esee.answers(CameraAddress(url, Esee.PORT))) throw CameraHttpException("No EseeCloud camera here")
+        offerQuality()
+    }
+
+    // Whether it has a microphone only shows once it is heard.
+    override fun camera() = super.camera().copy(hasAudio = true)
+}
+
+class DoorBirdIntegration(config: IntegrationConfig, logger: DebugLogger, private val http: HttpClient) : RawCameraIntegration(config, logger, "doorbird", intervalMs = 30_000) {
+    private var model: String? = null
+    private var talk: CameraTalk? = null
+
+    override suspend fun check() {
+        model = DoorBird.model(http, url, config.host)
+        if (talk == null) talk = doorBirdTalk(url).also { CameraTalks.register(cameraId, it) }
+        if (!offered) {
+            val controls = listOf(ExtraControl.Action("light", "Night light", "الضوء الليلي"))
+            offer(ExtraCamera(controls, read = { controls }) { _, _ -> fetchText(http, DoorBird.base(url) + "/bha-api/light-on.cgi", config.host) })
+        }
+    }
+
+    override fun camera() = super.camera().copy(hasAudio = true, model = model)
+    override suspend fun stop() { super.stop(); talk?.let { CameraTalks.unregister(cameraId, it) }; talk = null }
+}
+
+class SonyIntegration(config: IntegrationConfig, logger: DebugLogger, http: HttpClient) : RawCameraIntegration(config, logger, "sony", intervalMs = 5_000) {
+    private val camera = Sony(http, config.host, config.port)
+    private var status: SonyStatus? = null
+
+    // Commands go beside the picture.
+    override suspend fun poll(): List<SmartDevice> { check(); return listOf(camera()) }
+
+    override suspend fun check() {
+        if (!offered) {
+            val can = camera.open()
+            fun controls() = listOfNotNull(
+                ExtraControl.Action("photo", "Photo on camera", "صورة على الكاميرا"),
+                if ("startMovieRec" in can || "setShootMode" in can) ExtraControl.Toggle("record", "Record on camera", "التسجيل على الكاميرا", status?.recording == true) else null,
+            )
+            status = camera.status()
+            offer(ExtraCamera(controls(), read = { status = camera.status(); controls() }) { key, v ->
+                if (key == "photo") camera.photo() else camera.record(v == 1)
+                delay(700)
+            })
+        } else status = camera.status()
+    }
+
+    override fun camera() = super.camera().copy(batteryPercent = status?.battery)
+}
+
+class AmbarellaIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "ambarella", intervalMs = 10_000) {
+    private var session: AmbarellaSession? = null
+    private var line: Job? = null
+    private var model: String? = null
+
+    /** The picture runs only while this one connection stays open, and it takes no second one. */
+    private suspend fun session(): AmbarellaSession = session?.takeIf { line?.isActive == true } ?: run {
+        val ready = CompletableDeferred<AmbarellaSession>()
+        line = CoroutineScope(currentCoroutineContext()).launch {
+            runCatchingCancellable {
+                withTcp(config.host, config.port) { c ->
+                    val s = AmbarellaSession(c)
+                    try {
+                        s.open()
+                        model = runCatchingCancellable { s.ask(Ambarella.DEVICE_INFO) }.getOrNull()?.let { r -> listOfNotNull(r.str("brand"), r.str("model")).joinToString(" ").ifEmpty { null } }
+                        s.startView()
+                        ready.complete(s)
+                        awaitCancellation()
+                    } finally {
+                        withContext(NonCancellable) { withTimeoutOrNull(1_000) { runCatching { s.ask(Ambarella.STOP) } } }
+                    }
+                }
+            }.onFailure { ready.completeExceptionally(it) }
+        }
+        ready.await().also { session = it }
+    }
+
+    override suspend fun poll(): List<SmartDevice> { check(); return listOf(camera()) }
+
+    override suspend fun check() {
+        val s = session()
+        RtspJpegActivity.mark(url)
+        // An error here is a dead line: begin again.
+        runCatchingCancellable { s.refreshBattery() }.onFailure { line?.cancelAndJoin(); session = null; throw it }
+        fun controls() = listOf(
+            ExtraControl.Action("photo", "Photo on camera", "صورة على الكاميرا"),
+            ExtraControl.Toggle("record", "Record on camera", "التسجيل على الكاميرا", session?.recording == true),
+            ExtraControl.Action("sleep", "Power off", "إطفاء الكاميرا"),
+        )
+        if (!offered) offer(ExtraCamera(controls(), read = ::controls) { key, v ->
+            val now = session ?: throw CameraHttpException("Camera not answering")
+            when (key) {
+                "photo" -> now.ask(Ambarella.PHOTO)
+                "record" -> now.record(v == 1)
+                "sleep" -> now.ask(Ambarella.POWER_OFF, "param" to "cam_off")
+            }
+        })
+    }
+
+    override fun camera() = super.camera().copy(
+        streamUrl = "rtsp://${config.host}/live", streamKind = CameraStreamKind.RTSP, hasAudio = null, batteryPercent = session?.battery, model = model,
+    )
+
+    override suspend fun stop() { super.stop(); line?.cancelAndJoin(); session = null }
+}
+
+/** Cameras that always have the same address on their own Wi-Fi. */
+internal val FIXED_ADDRESSES: List<FixedAddress> =
+    ScopeKind.entries.map { FixedAddress(FoundCameraKind.SCOPE, it.host, it.port) } +
+        // Action Cams and older ones answer on 10000.
+        listOf(8080, 10_000).map { FixedAddress(FoundCameraKind.SONY, IntegrationKind.SONY.defaultHost, it) } +
+        FixedAddress(FoundCameraKind.AMBARELLA, IntegrationKind.AMBARELLA.defaultHost, Ambarella.PORT)
+
+internal suspend fun findAtFixedAddress(http: HttpClient, a: FixedAddress): FoundCamera? {
+    // In use here already: most of them serve one client.
+    if (RtspJpegActivity.isActive("${a.kind.integration.name.lowercase()}://${a.host}:${a.port}")) return null
+    val label = runCatchingCancellable {
+        when (a.kind) {
+            FoundCameraKind.SCOPE -> scopeAnswer(a.host, a.port)?.let { ScopeKind.of(a.port).label }
+            FoundCameraKind.SONY -> Sony(http, a.host, a.port).call("getAvailableApiList", timeoutMs = 3_000).let { "Sony camera" }
+            FoundCameraKind.AMBARELLA -> "Action camera".takeIf { Ambarella.answers(a.host, a.port) }
+            else -> null
+        }
+    }.getOrNull() ?: return null
+    return FoundCamera.of(a.kind, a.host, a.port, label)
 }

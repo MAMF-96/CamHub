@@ -87,7 +87,7 @@ class CameraFinderTest {
     }
 
     @Test fun knowsCameraNames() {
-        listOf("Nax_22000A000001", "ZIOT-1", "PV-CC10W", "GP24500001", "HERO7 Black", "DGOK-123456-ABCDE", "FTYC123456ABCDE", "wifi_camera_ab12").forEach { assertTrue(isCameraHotspot(it), it) }
-        listOf("Home", "AndroidAP", "DIRECT-ab-HP", "Vodafone-1234", "GPS").forEach { assertFalse(isCameraHotspot(it), it) }
+        listOf("Nax_22000A000001", "ZIOT-1", "PV-CC10W", "GP24500001", "HERO7 Black", "DGOK-123456-ABCDE", "FTYC123456ABCDE", "wifi_camera_ab12", "WIFICAMERA", "Soulear-1A2B", "HNDEC-NE3", "SJ8PRO_1a2b", "YDXJ_1234567", "DIRECT-abC1:ILCE-6000").forEach { assertTrue(isCameraHotspot(it), it) }
+        listOf("Home", "AndroidAP", "DIRECT-ab-HP", "Vodafone-1234", "GPS", "DIRECT-cd-SONY-TV", "SJ Home").forEach { assertFalse(isCameraHotspot(it), it) }
     }
 }

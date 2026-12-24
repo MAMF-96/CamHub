@@ -117,6 +117,11 @@ private val HUFFMAN: List<List<Int>> = listOf(
     ),
 )
 
+/** Headers for cameras that leave them out altogether: no colour subsampling, standard tables at [quality] percent. */
+internal fun plainJpegHeader(width: Int, height: Int, quality: Int): ByteArray =
+    jpegHeader(-1, width, height, quantTables(quality) ?: ByteArray(128) { 1 }, 0)
+
+/** [type] as in RFC 2435; -1 = all colours in full. */
 private fun jpegHeader(type: Int, width: Int, height: Int, quant: ByteArray, restart: Int): ByteArray = buildList {
     fun segment(marker: Int, body: List<Int>) { add(0xFF); add(marker); add((body.size + 2) shr 8); add((body.size + 2) and 0xFF); addAll(body) }
     fun table(from: Int) = quant.asList().subList(from, from + 64).map { it.toInt() and 0xFF }
@@ -125,7 +130,7 @@ private fun jpegHeader(type: Int, width: Int, height: Int, quant: ByteArray, res
     // A single table serves brightness and colour.
     segment(0xDB, listOf(1) + table(if (quant.size >= 128) 64 else 0))
     if (restart > 0) segment(0xDD, listOf(restart shr 8, restart and 0xFF))
-    segment(0xC0, listOf(8, height shr 8, height and 0xFF, width shr 8, width and 0xFF, 3, 1, if (type == 0) 0x21 else 0x22, 0, 2, 0x11, 1, 3, 0x11, 1))
+    segment(0xC0, listOf(8, height shr 8, height and 0xFF, width shr 8, width and 0xFF, 3, 1, when (type) { -1 -> 0x11; 0 -> 0x21; else -> 0x22 }, 0, 2, 0x11, 1, 3, 0x11, 1))
     HUFFMAN.forEach { segment(0xC4, it) }
     segment(0xDA, listOf(3, 1, 0x00, 2, 0x11, 3, 0x11, 0, 63, 0))
 }.map(Int::toByte).toByteArray()

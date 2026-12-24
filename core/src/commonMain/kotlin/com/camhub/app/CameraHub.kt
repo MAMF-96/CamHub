@@ -7,7 +7,12 @@ import com.camhub.app.integration.Integration
 import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.discovery.filterFoundCameras
 import com.camhub.app.integration.LanScanner
+import com.camhub.app.integration.camera.AmbarellaIntegration
 import com.camhub.app.integration.camera.CameraIntegration
+import com.camhub.app.integration.camera.DoorBirdIntegration
+import com.camhub.app.integration.camera.EseeIntegration
+import com.camhub.app.integration.camera.ScopeIntegration
+import com.camhub.app.integration.camera.SonyIntegration
 import com.camhub.app.integration.camera.DvripIntegration
 import com.camhub.app.integration.camera.Go2RtcIntegration
 import com.camhub.app.integration.camera.GoProIntegration
@@ -122,6 +127,11 @@ class CameraHub(
         IntegrationKind.DVRIP -> DvripIntegration(c, logger)
         IntegrationKind.GOPRO -> GoProIntegration(c, logger, http)
         IntegrationKind.REOLINK -> ReolinkIntegration(c, logger)
+        IntegrationKind.SCOPE -> ScopeIntegration(c, logger)
+        IntegrationKind.AMBARELLA -> AmbarellaIntegration(c, logger)
+        IntegrationKind.SONY -> SonyIntegration(c, logger, http)
+        IntegrationKind.ESEE -> EseeIntegration(c, logger)
+        IntegrationKind.DOORBIRD -> DoorBirdIntegration(c, logger, http)
         IntegrationKind.GO2RTC -> Go2RtcIntegration(c, logger, http)
     }
 

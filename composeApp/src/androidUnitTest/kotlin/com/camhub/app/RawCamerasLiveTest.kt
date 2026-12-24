@@ -2,17 +2,20 @@ package com.camhub.app
 
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraProbeOptions
+import com.camhub.app.discovery.FixedAddress
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
 import com.camhub.app.integration.camera.CameraExtras
 import com.camhub.app.integration.camera.CameraFileCards
 import com.camhub.app.integration.camera.CameraFrames
+import com.camhub.app.integration.camera.CameraTalks
 import com.camhub.app.integration.camera.ExtraCamera
 import com.camhub.app.integration.camera.ExtraControl
 import com.camhub.app.integration.camera.PtzCameras
 import com.camhub.app.integration.camera.isJpeg
 import com.camhub.app.integration.camera.mjpegFrames
 import com.camhub.app.integration.camera.pv.PvTransfer
+import com.camhub.app.model.CameraProtocol
 import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.IntegrationHealth
@@ -35,6 +38,7 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -143,6 +147,93 @@ class RawCamerasLiveTest {
         assertEquals(2, card.listFiles().size)
         x.set("sleep")
         told("gopro").let { l -> assertTrue(l.any { it.startsWith("command/system/sleep") }, "told: $l") }
+    }
+
+    @Test fun scopes() = live {
+        // By port: each has its own way of cutting pictures into pieces.
+        for (port in listOf(8032, 8030, 8800, 44506, 20000, 7060)) try { moving(camera(IntegrationKind.SCOPE, port)) } catch (e: Throwable) { throw AssertionError("scope on $port: $e", e) }
+        for ((port, percent) in listOf(10005 to 58, 61501 to 64)) camera(IntegrationKind.SCOPE, port).let { assertEquals(percent, it.batteryPercent, "$port"); moving(it) }
+        assertTrue(told("ne3").isEmpty(), "messages the NE3 can't read: ${told("ne3")}")
+        camera(IntegrationKind.SCOPE, 1000)
+        assertTrue("start" !in told("eteq"), "only asked whether it is there")
+    }
+
+    @Test fun actionCamera() = live {
+        val before = told("ambarella").size // the search was here
+        val d = camera(IntegrationKind.AMBARELLA, 7878)
+        assertEquals(listOf(45, "SJCAM SJ8 {Sim}", "rtsp://127.0.0.1/live", CameraStreamKind.RTSP), listOf(d.batteryPercent, d.model, d.streamUrl, d.streamKind))
+        val x = extras(d)
+        x.set("photo"); x.set("record", 1)
+        assertTrue((x.controls.value.first { it.key == "record" } as ExtraControl.Toggle).on)
+        hub.disconnect()
+        // One session all the time, and closed at the end.
+        withTimeout(5_000) { while ("258" !in told("ambarella").drop(before)) delay(100) }
+        assertEquals(listOf("257", "11", "2 rtsp", "259 none_force", "769", "513", "258"), told("ambarella").drop(before))
+    }
+
+    @Test fun sony() = live {
+        val d = camera(IntegrationKind.SONY, 8098)
+        assertEquals(75, d.batteryPercent)
+        moving(d)
+        val x = extras(d)
+        // It says "still at it" to a photo first.
+        x.set("photo")
+        x.set("record", 1)
+        assertTrue((x.controls.value.first { it.key == "record" } as ExtraControl.Toggle).on)
+        x.set("record", 0)
+        val l = told("sony").filter { it != "startRecMode" }
+        assertTrue(l.first() == "startLiveview" && "stopLiveview" in l, "$l")
+        assertEquals(listOf("setShootMode still", "actTakePicture", "awaitTakePicture", "setShootMode movie", "startMovieRec", "stopMovieRec"), l.filter { "Liveview" !in it })
+    }
+
+    /** 640 samples of a loud tone, as from the microphone. */
+    private suspend fun talk(d: SmartDevice) = withTimeoutOrNull(3_000) {
+        val speaker = withTimeout(10_000) { CameraTalks.observe(d.id).first { it != null }!! }
+        speaker.speak(flow { while (true) { emit(ByteArray(1_280) { 0x20 }); delay(80) } })
+    }
+
+    @Test fun doorBird() = live {
+        val d = camera(IntegrationKind.DOORBIRD, 8095, "admin", "cam123")
+        assertEquals("DoorBird Sim", d.model)
+        moving(d)
+        assertTrue("audio-receive.cgi" !in told("doorbird"), "nobody listens")
+        val watching = scope.launch { CameraFrames.of(http, d, CameraStreamKind.MJPEG).collect { } }
+        assertTrue(withTimeout(15_000) { assertNotNull(CameraFrames.sounds(d)).take(2).toList() }.all { it.isNotEmpty() })
+        watching.cancel()
+        extras(d).set("light")
+        runCatching { talk(d) }
+        assertTrue(told("doorbird").containsAll(listOf("light-on.cgi", "heard 1280")), "${told("doorbird")}")
+    }
+
+    @Test fun hikvisionTalk() = live {
+        val id = hub.addIntegration(IntegrationConfig("", IntegrationKind.CAMERA, "Hik", "127.0.0.1", port = 8099, username = "admin", password = "cam123", snapshotPath = "/snapshot.jpg", cameraProtocol = CameraProtocol.SNAPSHOT)).id
+        val d = withTimeout(20_000) { hub.cameras.first { l -> l.any { it.id.startsWith("$id:") && it.isOnline } } }.first { it.id.startsWith("$id:") }
+        runCatching { talk(d) }
+        withTimeout(5_000) { while (told("hikvision").lastOrNull() != "/1/close") delay(100) }
+        assertEquals(listOf("/1/close", "/1/open", "/1/audioData", "heard 1280", "/1/close"), told("hikvision"))
+    }
+
+    @Test fun esee() = live {
+        val d = camera(IntegrationKind.ESEE, 8096, "admin", "cam123")
+        val watching = scope.launch { CameraFrames.of(http, d, CameraStreamKind.MJPEG).collect { } }
+        assertTrue(withTimeout(15_000) { assertNotNull(CameraFrames.sounds(d)).take(2).toList() }.all { it.isNotEmpty() })
+        watching.cancel()
+        extras(d).set("quality", 1)
+        assertTrue(hub.cameras.first { l -> l.any { it.id == d.id && it.streamUrl!!.endsWith("/small") } }.isNotEmpty())
+    }
+
+    @Test fun searchKnowsTheNewOnes() = live {
+        suspend fun search(o: CameraProbeOptions) = withTimeout(30_000) {
+            LanCameraDetector(http, o.copy(scanSubnets = false, extraHosts = listOf("127.0.0.1"), httpPorts = emptyList(), v720Gateway = null, onvif = false, pvGateways = emptyList(), pvPort = 9, ziotPort = 9, v720Port = 9, rtspPort = 9, dvripPort = 9, reolinkPort = 9, jieliPort = 9, ppppPort = 0, goProHost = null), localIp = { null }).detect().toList()
+        }
+        assertEquals(listOf(FoundCameraKind.DOORBIRD), search(CameraProbeOptions(webPort = 8095)).map { it.kind })
+        for (p in listOf(8096, 8097)) assertEquals(listOf(FoundCameraKind.ESEE), search(CameraProbeOptions(webPort = p)).map { it.kind }, "$p")
+        // Other web servers, one of which asks for a login.
+        for (p in listOf(8084, 8092, 8099)) assertEquals(emptyList(), search(CameraProbeOptions(webPort = p)), "$p")
+        val fixed = listOf(FoundCameraKind.SONY to 8098, FoundCameraKind.AMBARELLA to 7878, FoundCameraKind.SCOPE to 8031, FoundCameraKind.SCOPE to 1000).map { FixedAddress(it.first, "127.0.0.1", it.second) }
+        // Left alone while another test's camera counts as in use.
+        withTimeout(60_000) { while (search(CameraProbeOptions(webPort = 9, fixed = fixed)).map { it.kind to it.port }.toSet() != setOf(FoundCameraKind.SONY to 8098, FoundCameraKind.AMBARELLA to 7878, FoundCameraKind.SCOPE to 1000)) delay(2_000) }
+        assertEquals(emptyList(), search(CameraProbeOptions(webPort = 9, fixed = fixed.map { it.copy(host = "192.0.2.1") })), "not on that network")
     }
 
     @Test fun oneSearchFindsThemAndAddsThem() = live {

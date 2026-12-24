@@ -26,6 +26,11 @@ enum class FoundCameraKind(val label: String, val priority: Int, val integration
     // Below ONVIF: where the open standard is on, it also brings saved positions.
     DVRIP("XMEye", 3, IntegrationKind.DVRIP),
     REOLINK("Reolink", 3, IntegrationKind.REOLINK),
+    ESEE("EseeCloud", 3, IntegrationKind.ESEE),
+    SCOPE("Scope", 8, IntegrationKind.SCOPE),
+    DOORBIRD("DoorBird", 8, IntegrationKind.DOORBIRD),
+    AMBARELLA("Action camera", 9, IntegrationKind.AMBARELLA),
+    SONY("Sony", 9, IntegrationKind.SONY),
 }
 
 /** A camera seen on the network that is not (yet) one of the user's integrations. */

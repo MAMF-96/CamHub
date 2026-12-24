@@ -1,0 +1,64 @@
+package com.camhub.app.integration.camera
+
+import com.camhub.app.integration.net.TcpConnection
+import com.camhub.app.platform.secureRandomBytes
+import io.ktor.utils.io.readByte
+import io.ktor.utils.io.readByteArray
+import io.ktor.utils.io.writeByteArray
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.io.encoding.Base64
+import kotlin.io.encoding.ExperimentalEncodingApi
+
+/** Head of an HTTP answer read by hand: what follows on the connection is not HTTP. */
+internal class RawHttpHead(val status: Int, val headers: List<Pair<String, String>>) {
+    fun header(name: String) = headers.firstOrNull { it.first == name }?.second
+}
+
+private suspend fun TcpConnection.readHead(): RawHttpHead {
+    val sb = StringBuilder()
+    while (!sb.endsWith("\r\n\r\n")) {
+        if (sb.length > 8_192) throw CameraHttpException("Unexpected answer")
+        sb.append((input.readByte().toInt() and 0xFF).toChar())
+    }
+    val lines = sb.lines()
+    return RawHttpHead(
+        lines.first().split(' ').getOrNull(1)?.toIntOrNull() ?: throw CameraHttpException("Unexpected answer"),
+        lines.drop(1).filter { ':' in it }.map { it.substringBefore(':').trim().lowercase() to it.substringAfter(':').trim() },
+    )
+}
+
+/**
+ * Sends one request and gives [block] the open connection behind the answer's head. On a 401 once more with the login of
+ * [a], Digest or Basic. [headers] are whole lines.
+ */
+internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String, headers: List<String> = emptyList(), block: suspend (TcpConnection, RawHttpHead) -> T): T {
+    suspend fun <R> once(authorization: String?, block: suspend (TcpConnection, RawHttpHead) -> R): R = withTcp(a.host, a.port) { c ->
+        val lines = listOf("$method $path HTTP/1.1", "Host: ${a.host}:${a.port}") + headers + listOfNotNull(authorization?.let { "Authorization: $it" })
+        c.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n").encodeToByteArray())
+        c.output.flush()
+        block(c, withTimeoutOrNull(5_000) { c.readHead() } ?: throw CameraHttpException("Camera not answering"))
+    }
+    var challenge: List<String>? = null
+    var result: Result<T>? = null
+    once(null) { c, h -> if (h.status == 401 && a.user.isNotEmpty()) challenge = h.headers.filter { it.first == "www-authenticate" }.map { it.second } else result = Result.success(block(c, h)) }
+    result?.let { return it.getOrThrow() }
+    return once(authorizationFor(challenge.orEmpty(), a, method, path), block)
+}
+
+@OptIn(ExperimentalEncodingApi::class)
+private fun authorizationFor(challenges: List<String>, a: CameraAddress, method: String, path: String): String =
+    challenges.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, a.user, a.password, method, path, secureRandomBytes(8).toHex()) }
+        ?: ("Basic " + Base64.encode("${a.user}:${a.password}".encodeToByteArray()))
+
+/** The whole body of a small answer with a length. */
+internal suspend fun TcpConnection.readText(h: RawHttpHead): String {
+    val n = h.header("content-length")?.toIntOrNull() ?: 0
+    if (n !in 0..262_144) throw CameraHttpException("Unexpected answer")
+    return withTimeoutOrNull(5_000) { input.readByteArray(n).decodeToString() } ?: throw CameraHttpException("Camera not answering")
+}
+
+internal fun RawHttpHead.ok(): RawHttpHead = when (status) {
+    in 200..299 -> this
+    401 -> throw LoginRefusedException()
+    else -> throw CameraHttpException("Camera answered HTTP $status")
+}

@@ -22,6 +22,15 @@ enum class IntegrationKind(val label: String, val labelAr: String, val defaultPo
     GOPRO("GoPro", "كاميرا GoPro", 80, "GoPro HERO5, HERO7, HERO9 and others over their own Wi-Fi", "10.5.5.9"),
     /** Reolink's own protocol, for cameras with RTSP and ONVIF switched off. */
     REOLINK("Reolink camera", "كاميرا Reolink", 9000, "Reolink cameras that are always powered (not the battery ones)"),
+    /** Ear scopes, borescopes, microscopes; the port tells the protocol, see `ScopeKind`. */
+    SCOPE("Ear scope / borescope", "منظار أذن / كاميرا فحص", 8032, "Wi-Fi ear scopes, borescopes and microscopes over their own hotspot (experimental)", "192.168.0.10"),
+    /** Ambarella chip: SJCAM SJ8 Pro, Xiaomi Yi action cameras. */
+    AMBARELLA("Action camera (SJCAM, Yi)", "كاميرا رياضية (SJCAM وYi)", 7878, "SJCAM SJ8 Pro, Xiaomi Yi and similar action cameras over their own Wi-Fi (experimental)", "192.168.42.1"),
+    /** Sony Camera Remote API; Action Cams on port 10000. */
+    SONY("Sony camera", "كاميرا Sony", 8080, "Sony Alpha, RX, HX, QX and Action Cam over their own Wi-Fi (Camera Remote API)", "192.168.122.1"),
+    /** dvr163 cameras and recorders. */
+    ESEE("EseeCloud camera", "كاميرا EseeCloud", 80, "Cameras and recorders of the EseeCloud and IP Pro apps"),
+    DOORBIRD("DoorBird", "جرس DoorBird", 80, "DoorBird door stations: picture, sound and talking"),
     GO2RTC("go2rtc server", "خادم go2rtc", 1984, "All cameras of a go2rtc or Frigate server at once"),
 }
 

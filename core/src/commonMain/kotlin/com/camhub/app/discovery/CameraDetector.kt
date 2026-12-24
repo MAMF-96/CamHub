@@ -5,6 +5,8 @@ import com.camhub.app.integration.camera.CameraPaths
 import com.camhub.app.integration.camera.ZiotCameraProbe
 import com.camhub.app.integration.camera.RawCameraProbe
 import com.camhub.app.integration.camera.discoverOnvifCameras
+import com.camhub.app.integration.camera.FIXED_ADDRESSES
+import com.camhub.app.integration.camera.findAtFixedAddress
 import com.camhub.app.integration.camera.findGoPro
 import com.camhub.app.integration.camera.findPpppCameras
 import com.camhub.app.integration.camera.fetchSnapshot
@@ -43,6 +45,9 @@ fun interface CameraDetector {
     fun detect(): Flow<FoundCamera>
 }
 
+/** One place where a camera of one [kind] is asked for. */
+data class FixedAddress(val kind: FoundCameraKind, val host: String, val port: Int)
+
 /** Where and what to probe. Defaults suit a real LAN; tests inject loopback targets. */
 data class CameraProbeOptions(
     /** Probe every host of the phone's /24 (and of the configured integrations' subnets). */
@@ -69,6 +74,10 @@ data class CameraProbeOptions(
     val goProPort: Int = IntegrationKind.GOPRO.defaultPort,
     /** GoPros only ever have this address, on their own Wi-Fi. */
     val goProHost: String? = IntegrationKind.GOPRO.defaultHost,
+    /** HTTP port asked for DoorBird and EseeCloud. */
+    val webPort: Int = 80,
+    /** Only asked where the phone is on that network. */
+    val fixed: List<FixedAddress> = FIXED_ADDRESSES,
     val onvif: Boolean = true,
     val onvifTimeoutMs: Long = 3_000,
     val tcpTimeoutMs: Long = 700,
@@ -132,6 +141,7 @@ class LanCameraDetector(
                 hosts.forEach { ip -> launch { gate.withPermit { probeHost(ip, selector) } } }
                 if (options.ppppPort != 0) launch { findPpppCameras(hosts, options.ppppPort).forEach { send(it) } }
                 options.goProHost?.let { h -> launch { findGoPro(http, h, options.goProPort)?.let { send(it) } } }
+                options.fixed.filter { it.host in hosts }.forEach { a -> launch { findAtFixedAddress(http, a)?.let { send(it) } } }
                 options.v720Gateway?.takeIf { it !in hosts }?.let { gw ->
                     launch { gate.withPermit { v720(gw, selector)?.let { send(it) } } }
                 }

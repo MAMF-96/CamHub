@@ -27,8 +27,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.camhub.app.integration.camera.CameraTalk
+import com.camhub.app.integration.camera.CameraTalks
 import com.camhub.app.integration.camera.v720.ALaw
-import com.camhub.app.integration.camera.v720.V720Stream
+import com.camhub.app.integration.camera.v720.V720Streams
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -44,11 +46,11 @@ enum class TalkIssue { UNSUPPORTED, PERMISSION, NO_MIC, OFFLINE, FAILED }
 const val TALK_HOLD_MS = 200L
 
 /**
- * Push-to-talk to a V720 camera: while [talking], the mic's 80 ms chunks are A-law encoded and sent as `cmd 4` frames
- * (docs/protocols/v720-talkback.md). Half-duplex: the UI mutes the camera's own audio while [talking].
+ * Push-to-talk: while [talking], the mic's 80 ms chunks go to the camera's [CameraTalk].
+ * Half-duplex: the UI mutes the camera's own audio while [talking].
  */
 @Stable
-class TalkController(private val scope: CoroutineScope, private val stream: () -> V720Stream?) {
+class TalkController(private val scope: CoroutineScope, private val speaker: () -> CameraTalk?) {
     var talking by mutableStateOf(false); private set
     var issue by mutableStateOf<TalkIssue?>(null); private set
     var detail by mutableStateOf<String?>(null); private set
@@ -58,19 +60,19 @@ class TalkController(private val scope: CoroutineScope, private val stream: () -
     fun prepare(): Boolean {
         issue = null; detail = null
         if (!micCaptureSupported) { issue = TalkIssue.UNSUPPORTED; return false }
-        if (stream() == null) { issue = TalkIssue.OFFLINE; return false }
+        if (speaker() == null) { issue = TalkIssue.OFFLINE; return false }
         if (!micPermissionGranted()) { issue = TalkIssue.PERMISSION; requestMicPermission(); return false }
         return true
     }
 
     fun start() {
         if (job != null) return
-        val st = stream() ?: run { issue = TalkIssue.OFFLINE; return }
+        val to = speaker() ?: run { issue = TalkIssue.OFFLINE; return }
         talking = true; issue = null; detail = null
         // LAZY: [job] is assigned before the body can run, so the finally below always sees its own job.
         val j = scope.launch(start = CoroutineStart.LAZY) {
             try {
-                micChunks().collect { pcm -> st.sendTalkFrame(ALaw.encodePcm16le(pcm)) }
+                to.speak(micChunks())
             } catch (e: CancellationException) {
                 throw e
             } catch (e: MicUnavailableException) {
@@ -95,7 +97,10 @@ class TalkController(private val scope: CoroutineScope, private val stream: () -
 @Composable
 fun rememberTalkController(deviceId: String): TalkController {
     val scope = rememberCoroutineScope()
-    val controller = remember(deviceId) { TalkController(scope) { com.camhub.app.integration.camera.v720.V720Streams.get(deviceId) } }
+    val controller = remember(deviceId) { TalkController(scope) {
+        // V720: A-law as `cmd 4` frames of the running stream (docs/protocols/v720-talkback.md).
+        V720Streams.get(deviceId)?.let { st -> CameraTalk { pcm -> pcm.collect { st.sendTalkFrame(ALaw.encodePcm16le(it)) } } } ?: CameraTalks.get(deviceId)
+    } }
     androidx.compose.runtime.DisposableEffect(controller) { onDispose { controller.stop() } }
     return controller
 }

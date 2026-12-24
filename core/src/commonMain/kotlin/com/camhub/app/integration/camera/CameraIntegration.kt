@@ -161,7 +161,14 @@ class CameraIntegration(
 
     /** In the background, as a child of the poll loop: it never delays or fails the camera, and ends with it. */
     private suspend fun detectExtras(): Job = CoroutineScope(currentCoroutineContext()).launch {
-        val extras = detectCameraExtras(http, withCredentials(base, config.username, config.password), config.host) ?: return@launch
+        val url = withCredentials(base, config.username, config.password)
+        launch {
+            if (config.username.isBlank()) return@launch
+            val talk = runCatchingCancellable { hikvisionTalk(url) }.getOrNull() ?: return@launch
+            CameraTalks.register(deviceId, talk)
+            try { awaitCancellation() } finally { CameraTalks.unregister(deviceId, talk) }
+        }
+        val extras = detectCameraExtras(http, url, config.host) ?: return@launch
         CameraExtras.register(deviceId, extras)
         try { awaitCancellation() } finally { CameraExtras.unregister(deviceId, extras) }
     }
