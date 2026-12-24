@@ -90,6 +90,16 @@ class CameraDiscoveryTest {
         assertEquals(listOf(FoundCameraKind.ONVIF), filterFoundCameras(listOf(hit(FoundCameraKind.DVRIP, "10.0.0.8", 34567), hit(FoundCameraKind.ONVIF, "10.0.0.8", 80)), emptyList(), emptySet()).map { it.kind })
     }
 
+    /** Known by its ID: two addresses, or a new one, are still one camera. */
+    @Test
+    fun camerasWithAnIdAreOne() {
+        fun at(host: String) = FoundCamera.of(FoundCameraKind.PPPP, host, 32108, "DGOK-123456-ABCDE")
+        assertEquals(listOf("10.0.0.5"), filterFoundCameras(listOf(at("10.0.0.5"), at("10.0.0.6")), emptyList(), emptySet()).map { it.host })
+        val added = integration(IntegrationKind.PPPP, "10.0.0.5").copy(name = "DGOK-123456-ABCDE")
+        assertTrue(filterFoundCameras(listOf(at("10.0.0.6")), listOf(added), emptySet()).isEmpty())
+        assertTrue(filterFoundCameras(listOf(at("10.0.0.6")), emptyList(), setOf("pppp://DGOK-123456-ABCDE")).isEmpty())
+    }
+
     @Test
     fun scanNotifiesOnlyAboutCamerasNeverSeenBefore() = runTest {
         val prefs = FakePrefs()

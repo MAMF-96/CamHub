@@ -46,6 +46,8 @@ data class FoundCamera(
     val path: String? = null,
 ) {
     val isV720: Boolean get() = kind == FoundCameraKind.V720
+    /** The camera's own ID where the search learns it: it stays when the address changes. */
+    val uid: String? get() = label.takeIf { kind == FoundCameraKind.PPPP && it.count { c -> c == '-' } == 2 }
     val isPv: Boolean get() = kind == FoundCameraKind.PV
 
     /** Address in the form [LanScanner.parseAddress] / `CameraHub.pair()` understands. */
@@ -80,8 +82,11 @@ private fun String.isGenericCameraLabel() = isBlank() || startsWith("ONVIF camer
  * that address already or the user dismissed a camera there.
  */
 fun filterFoundCameras(found: List<FoundCamera>, integrations: List<IntegrationConfig>, dismissed: Set<String>): List<FoundCamera> {
-    val taken = integrations.map { it.host.lowercase() } + dismissed.map { it.substringAfter("://") }
-    return found.filter { it.host.lowercase() !in taken }.groupBy { it.host }.values.map { same -> same.maxBy { it.kind.priority } }
+    val gone = dismissed.map { it.substringAfter("://") }
+    val taken = integrations.map { it.host.lowercase() } + gone
+    val ids = integrations.filter { it.kind == IntegrationKind.PPPP }.map { it.name } + gone
+    return found.filter { it.host.lowercase() !in taken && it.uid !in ids }
+        .groupBy { it.host }.values.map { same -> same.maxBy { it.kind.priority } }.distinctBy { it.uid ?: it.host }
 }
 
 val CAMERA_SCAN_INTERVALS_MINUTES = listOf(5, 15, 30, 60)

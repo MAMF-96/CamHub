@@ -109,7 +109,8 @@ suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000
     ) { r ->
         if (!r.status.isSuccess()) statusError(r.status)
         val bytes = r.readRawBytes()
-        if (!isJpeg(bytes) && r.headers[HttpHeaders.ContentType]?.startsWith("image/") != true) throw CameraHttpException("Not an image")
+        // Whatever the answer calls itself: some routers and TVs send an icon or a page as "image" for every address.
+        if (jpegWidth(bytes) == null) throw CameraHttpException("Not a picture")
         bytes
     }
 

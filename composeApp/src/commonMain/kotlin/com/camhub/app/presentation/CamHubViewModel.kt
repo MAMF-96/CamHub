@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.camhub.app.di.AppContainer
 import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.integration.camera.pv.PvCameras
+import com.camhub.app.model.IntegrationKind
 import com.camhub.app.model.DeviceCommand
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.PictureLook
@@ -110,6 +111,9 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     fun setCameraAutoConnect(on: Boolean) = c.cameraDiscoveryStore.setAutoConnect(on)
     fun setCameraPageOpen(open: Boolean) { c.cameraPageOpen.value = open }
 
+    /** Everything that answered on this Wi-Fi in the last search. */
+    val networkDevices get() = c.cameraDetector.devices
+
     fun scanCamerasNow() {
         viewModelScope.launch {
             if (c.cameraScanner.scanNow(force = true).isEmpty()) notify(if (isArabic) "لم يُعثر على كاميرات جديدة" else "No new cameras found")
@@ -155,7 +159,10 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     fun removeIntegration(id: String) = viewModelScope.launch {
         if (_selectedId.value?.startsWith("$id:") == true) selectDevice(null)
         // Or the next scan would bring it back.
-        hub.configs.firstOrNull { it.id == id }?.let { cfg -> c.cameraDiscoveryStore.dismiss("${cfg.kind.name.lowercase()}://${cfg.host}") }
+        hub.configs.firstOrNull { it.id == id }?.let { cfg -> 
+            c.cameraDiscoveryStore.dismiss("${cfg.kind.name.lowercase()}://${cfg.host}")
+            if (cfg.kind == IntegrationKind.PPPP) c.cameraDiscoveryStore.dismiss("pppp://${cfg.name}")
+        }
         hub.removeIntegration(id)
     }
     /** For a camera that refused the login. */

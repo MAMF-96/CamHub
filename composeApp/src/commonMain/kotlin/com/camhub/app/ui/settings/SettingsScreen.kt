@@ -154,6 +154,7 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (last != null) com.camhub.app.ui.discovery.NetworkDevices(vm, arabic)
         if (cfg.dismissed.isNotEmpty()) TextButton(onClick = vm::resetDismissedCameras) {
             Text(if (arabic) "إظهار الكاميرات المتجاهلة (${cfg.dismissed.size})" else "Show dismissed cameras again (${cfg.dismissed.size})")
         }

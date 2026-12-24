@@ -35,7 +35,7 @@ private class FakeGo2Rtc(var body: String = """{"porch":{"producers":[],"consume
                 urls += request.url.toString()
                 auth += request.headers[HttpHeaders.Authorization]
                 if (request.url.encodedPath == "/api/streams") respond(body, status)
-                else respond(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()), headers = headersOf(HttpHeaders.ContentType, "image/jpeg"))
+                else respond(jpegOfWidth(320), headers = headersOf(HttpHeaders.ContentType, "image/jpeg"))
             }
         }
     }

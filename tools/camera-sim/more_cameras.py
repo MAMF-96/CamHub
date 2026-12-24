@@ -3,6 +3,7 @@
   - Ear scopes and borescopes, UDP: OV780 / eTEQ :1000 (H.264, needs leave to bind a low port), Wifiview :8032, Soulear :10005 + :10006,
     NE3 :8800, NE7 :44506, EarVision :61501 + :61500, JoyHonest :20000 (video to :10900 of the client), Depstech :8030; TCP :7060.
   - Ambarella action camera (SJCAM, Yi), TCP :7878, commands only: its RTSP picture is not simulated.
+  - No cameras, but easily taken for some: HTTP :8094 (a GIF for everything), :8088 (a JPEG for everything).
   - DoorBird on HTTP :8095; EseeCloud "bubble" on :8096 and "livestream" on :8097; Sony Camera Remote API on :8098;
     Hikvision-like camera with a loudspeaker on :8099. Logins admin / cam123.
 What they were told is in STATE of raw_cameras.py: GET http://127.0.0.1:8093/sim/state.
@@ -354,7 +355,16 @@ def hikvision(jpeg):
             self.reply(b"", status=403)
     return Hikvision
 
+class Router(Quiet):
+    """No camera: sends the same picture for every address, as some routers and TVs do. Placeholder: the same with a real JPEG."""
+    def do_GET(self): self.reply(base64.b64decode("R0lGODlhAQABAAAAACw="), "image/gif")
+    def do_POST(self): self.reply(b"<html></html>", "text/html")
+
 def start(jpeg):
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", 8094), Router).serve_forever, daemon=True).start()
+    class Placeholder(Quiet):
+        def do_GET(self): self.reply(jpeg(0), "image/jpeg")
+    threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", 8088), Placeholder).serve_forever, daemon=True).start()
     udp("second eteq", 1000, lambda sk: eteq(sk, []), "127.0.0.2")   # for the test in core, which may run beside the others: it serves one client
     for name, port, run in (("wifiview", 8032, wifiview(jpeg)), ("depstech", 8030, depstech(jpeg)), ("ne7", 44506, ne7(jpeg)), ("ne3", 8800, ne3(jpeg)), ("earvision", 61501, earvision(jpeg)), ("earvision control", 61500, earvision_control),
                             ("soulear", 10005, soulear), ("soulear video", 10006, soulear_video(jpeg)), ("joyhonest", 20000, joyhonest(jpeg)), ("eteq", 1000, eteq)): udp(name, port, run)

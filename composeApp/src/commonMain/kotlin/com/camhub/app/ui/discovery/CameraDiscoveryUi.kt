@@ -43,7 +43,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.camhub.app.di.AppContainer
+import androidx.compose.foundation.text.selection.SelectionContainer
 import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.discovery.NetworkDevice.Guess
 import com.camhub.app.presentation.CamHubViewModel
 import com.camhub.app.ui.components.GlassPanel
 import kotlinx.datetime.Instant
@@ -121,8 +123,34 @@ fun ConnectCard(vm: CamHubViewModel, arabic: Boolean) {
                         PillButton(t("Phone Wi-Fi settings", "إعدادات Wi-Fi"), onClick = { CameraHotspot.openWifiSettings() }, style = PillStyle.Outline)
                         TextButton(onClick = vm.cameraFinder::close) { Text(t("Close", "إغلاق")) }
                     }
+                    NetworkDevices(vm, arabic)
                     Text(t("You can also enter a camera by hand in Settings.", "يمكنك أيضاً إدخال كاميرا يدوياً من الإعدادات."), style = MaterialTheme.typography.bodySmall, color = hint)
                 }
+            }
+        }
+    }
+}
+
+/** What is on this Wi-Fi, and what to do where it looks like a camera that is closed to other apps. */
+@Composable
+fun NetworkDevices(vm: CamHubViewModel, arabic: Boolean) {
+    fun t(en: String, ar: String) = if (arabic) ar else en
+    val devices by vm.networkDevices.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    TextButton(onClick = { open = !open }) { Text(t("What is on this Wi-Fi (${devices.size})", "ما على هذه الشبكة (${devices.size})")) }
+    if (!open) return
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("Missing your camera here? It is off, on another Wi-Fi (guest network?), or the router keeps devices apart. Many cameras only talk to their own app.", "كاميرتك ليست هنا؟ إما مطفأة أو على شبكة أخرى (شبكة الضيوف؟) أو أن الموجّه يعزل الأجهزة. وكثير من الكاميرات لا تتحدث إلا مع تطبيقها."), style = MaterialTheme.typography.bodySmall)
+            devices.forEach { d ->
+                val guess = when (d.guess) {
+                    Guess.TAPO -> t("Tapo? Allow third-party apps and make a Camera Account in the Tapo app", "Tapo؟ اسمح بتطبيقات الطرف الثالث وأنشئ «حساب الكاميرا» في تطبيق Tapo")
+                    Guess.DAHUA -> t("Dahua / Imou? Switch on ONVIF or RTSP in its app", "Dahua / Imou؟ فعّل ONVIF أو RTSP في تطبيقها")
+                    Guess.HIKVISION -> t("Hikvision / EZVIZ? Switch on RTSP (LAN live view) or ONVIF in its app", "Hikvision / EZVIZ؟ فعّل RTSP (العرض المحلي) أو ONVIF في تطبيقها")
+                    Guess.TUYA -> t("Tuya / Smart Life device: usually only talks to its own app", "جهاز Tuya / Smart Life: غالباً لا يتحدث إلا مع تطبيقه")
+                    null -> null
+                }
+                Text("\u200E${d.host} · " + (if (d.ports.isEmpty()) t("closed", "مغلق") else d.ports.joinToString(" ")) + (guess?.let { "\n$it" } ?: ""), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -171,6 +171,23 @@ class CameraHub(
         }
     }
 
+    /** Cameras known by their ID that the router gave another address. */
+    suspend fun followMoved(seen: List<FoundCamera>) = integrations.value.forEach { i ->
+        val c = i.config
+        val now = seen.filter { it.uid != null && it.uid == c.name && it.kind.integration == c.kind }
+        if (i.health is IntegrationHealth.Failed && now.isNotEmpty() && now.none { it.host == c.host }) addIntegration(c.copy(host = now.first().host))
+    }
+
+    /**
+     * Older versions took some routers and TVs for cameras. Removes what was added by itself (still named "Camera <address>",
+     * no login), does not work, and is on this network ([answering]) without looking like a camera ([cameras]) any more.
+     */
+    suspend fun dropMistaken(answering: Set<String>, cameras: Set<String>) = integrations.value.filter { i ->
+        val c = i.config
+        c.kind == IntegrationKind.CAMERA && c.name == "Camera ${c.host}" && c.username.isEmpty() && c.streamPath.isEmpty() && c.snapshotPath.isEmpty() &&
+            i.health.let { it is IntegrationHealth.Failed && !it.wrongLogin } && c.host in answering && c.host !in cameras
+    }.forEach { removeIntegration(it.config.id) }
+
     suspend fun removeIntegration(id: String) {
         lifecycle.withLock { stopIntegration(id) }
         mutate { s -> s.copy(integrations = s.integrations.filterNot { it.id == id }, overrides = s.overrides.filterKeys { !it.startsWith("$id:") }) }

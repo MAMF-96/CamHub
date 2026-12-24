@@ -64,6 +64,9 @@ class CameraAutoScanner(
 
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
+    /** All cameras of the last scan, added ones included. */
+    val seen: List<FoundCamera> get() = raw.value
+
     /** Addresses that answered as a camera on the last scan, added ones included. */
     val seenHosts: Set<String> get() = raw.value.mapTo(mutableSetOf()) { it.host }
 

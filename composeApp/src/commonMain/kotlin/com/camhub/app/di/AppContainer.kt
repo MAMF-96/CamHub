@@ -55,12 +55,14 @@ class AppContainer(
 
     val cameraDiscoveryStore = CameraDiscoveryStore(preferences)
 
+    val cameraDetector = LanCameraDetector(lanHttpClient, configuredHosts = { hub.integrations.value.map { it.config.host } })
+
     /** Finds cameras on the current Wi-Fi. */
     val cameraScanner = CameraAutoScanner(
         scope = appScope,
         store = cameraDiscoveryStore,
         integrations = cameraConfigs,
-        detector = LanCameraDetector(lanHttpClient, configuredHosts = { hub.integrations.value.map { it.config.host } }),
+        detector = cameraDetector,
         notifier = systemNotifier,
         arabic = { preferences.languageCode.value == "ar" },
     )
@@ -109,6 +111,11 @@ class AppContainer(
             combine(cameraScanner.found, cameraDiscoveryStore.settings.map { it.autoConnect }.distinctUntilChanged()) { found, on -> if (on) found else emptyList() }
                 .collect { connect(it) }
         }
+        appScope.launch { cameraScanner.lastScan.collect {
+            if (it == null) return@collect
+            hub.followMoved(cameraScanner.seen)
+            hub.dropMistaken(cameraDetector.devices.value.mapTo(mutableSetOf()) { d -> d.host }, cameraScanner.seenHosts)
+        } }
         appScope.launch { guard.active.collect { setBackgroundWatch(it) } }
     }
 }

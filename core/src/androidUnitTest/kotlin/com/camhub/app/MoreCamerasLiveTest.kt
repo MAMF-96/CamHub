@@ -1,5 +1,9 @@
 package com.camhub.app
 
+import com.camhub.app.discovery.CameraProbeOptions
+import com.camhub.app.discovery.FoundCameraKind
+import com.camhub.app.discovery.LanCameraDetector
+import com.camhub.app.discovery.NetworkDevice
 import com.camhub.app.integration.camera.Ambarella
 import com.camhub.app.integration.camera.AmbarellaRefusal
 import com.camhub.app.integration.camera.AmbarellaSession
@@ -15,10 +19,15 @@ import com.camhub.app.integration.camera.videoCodecOf
 import com.camhub.app.integration.camera.withTcp
 import com.camhub.app.integration.camera.withUdp
 import com.camhub.app.media.VideoToJpeg
+import com.camhub.app.platform.neighbours
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.network.sockets.InetSocketAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -47,6 +56,24 @@ class MoreCamerasLiveTest {
 
     @Test fun scopesThatOnlyAnswer() = live {
         for (k in listOf(8800, 44506, 8032)) assertTrue(com.camhub.app.integration.camera.scopeAnswer("127.0.0.1", k) != null, "$k")
+    }
+
+    @Test fun networksLargerThan24() {
+        assertEquals(listOf("192.168.68.57", "192.168.69.1", "192.168.70.1", "192.168.71.1"), neighbours("192.168.68.57", 22))
+        assertEquals(listOf("192.168.1.5", "192.168.0.1"), neighbours("192.168.1.5", 23))
+        assertEquals(listOf("10.0.0.5"), neighbours("10.0.0.5", 24))
+        assertEquals(listOf("10.0.0.5"), neighbours("10.0.0.5", 8))
+    }
+
+    @Test fun onvifWithoutTheSearchMessage() = live {
+        val http = HttpClient(OkHttp) { install(HttpTimeout) }
+        // Off for the search message: another port than the simulated camera's is not found.
+        fun detector(ports: List<Int>) = LanCameraDetector(http, CameraProbeOptions(scanSubnets = false, extraHosts = listOf("127.0.0.1"), httpPorts = emptyList(), onvifPorts = ports, otherPorts = listOf(8800, 7878),
+            onvifTimeoutMs = 1, v720Gateway = null, pvGateways = emptyList(), pvPort = 9, ziotPort = 9, v720Port = 9, rtspPort = 9, dvripPort = 9, reolinkPort = 9, jieliPort = 9, ppppPort = 0, goProHost = null, webPort = 9, fixed = emptyList()), localIp = { null }, wifiIps = { emptyList() })
+        val d = detector(listOf(8092, 8084))
+        assertEquals(listOf(FoundCameraKind.ONVIF to 8084), d.detect().toList().map { it.kind to it.port }.distinct())
+        assertEquals(listOf(NetworkDevice("127.0.0.1", listOf(7878, 8084, 8092))), d.devices.value)
+        http.close()
     }
 
     @Test fun doorBirdSaysNoToTalking() = live {

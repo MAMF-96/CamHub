@@ -2,6 +2,8 @@ package com.camhub.app.discovery
 
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraPaths
+import com.camhub.app.integration.camera.Onvif
+import com.camhub.app.integration.camera.OnvifClient
 import com.camhub.app.integration.camera.ZiotCameraProbe
 import com.camhub.app.integration.camera.RawCameraProbe
 import com.camhub.app.integration.camera.discoverOnvifCameras
@@ -31,6 +33,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
@@ -80,9 +86,14 @@ data class CameraProbeOptions(
     val fixed: List<FixedAddress> = FIXED_ADDRESSES,
     val onvif: Boolean = true,
     val onvifTimeoutMs: Long = 3_000,
-    val tcpTimeoutMs: Long = 700,
+    /** Long enough for a second try: the first packet to a sleepy Wi-Fi camera is often lost, and is sent again after 1 s. */
+    val tcpTimeoutMs: Long = 1_800,
     val httpTimeoutMs: Long = 1_500,
-    val concurrency: Int = 48,
+    val concurrency: Int = 64,
+    /** Asked for ONVIF directly: many routers keep the search message from the cameras. */
+    val onvifPorts: List<Int> = listOf(80, 2020, 5000, 6688, 8000, 8080, 8081, 8899),
+    /** Looked at where something is, for [NetworkDevice]. */
+    val otherPorts: List<Int> = listOf(443, 6668, 8554, 8800, 9000, 34567, 37777),
 )
 
 /** Hook for vendor-specific protocols that are not ONVIF / RTSP / HTTP. */
@@ -119,6 +130,21 @@ class PvCameraProbe(private val http: HttpClient, private val port: Int = Nvt.HT
     }.getOrNull()
 }
 
+/** Something that answers on this network, camera or not. */
+data class NetworkDevice(val host: String, val ports: List<Int>) {
+    /** What the open ports say about a camera that nobody else may talk to yet. */
+    val guess: Guess? get() = when {
+        554 in ports -> null
+        8800 in ports -> Guess.TAPO
+        37777 in ports -> Guess.DAHUA
+        8000 in ports -> Guess.HIKVISION
+        6668 in ports -> Guess.TUYA
+        else -> null
+    }
+
+    enum class Guess { TAPO, DAHUA, HIKVISION, TUYA }
+}
+
 class LanCameraDetector(
     private val http: HttpClient,
     private val options: CameraProbeOptions = CameraProbeOptions(),
@@ -131,9 +157,16 @@ class LanCameraDetector(
     ),
 ) : CameraDetector {
 
+    private val _devices = MutableStateFlow<List<NetworkDevice>>(emptyList())
+
+    /** Everything that answered in the last search. */
+    val devices: StateFlow<List<NetworkDevice>> = _devices.asStateFlow()
+
+
     override fun detect(): Flow<FoundCamera> = channelFlow {
         val selector = TcpConnector()
         val gate = Semaphore(options.concurrency)
+        _devices.value = emptyList()
         try {
             coroutineScope {
                 if (options.onvif) launch { onvif() }
@@ -168,6 +201,8 @@ class LanCameraDetector(
     }
 
     private suspend fun ProducerScope<FoundCamera>.probeHost(ip: String, selector: TcpConnector) = coroutineScope {
+        val answered = MutableStateFlow(false)
+        suspend fun tcpOpen(ip: String, port: Int, selector: TcpConnector) = tcpOpen(ip, port, selector) { answered.value = true }
         val rtspOpen = async { tcpOpen(ip, options.rtspPort, selector) }
         val vendor = vendorProbes.map { v -> async { v.probe(ip, selector) } }
         val v720Open = async { tcpOpen(ip, options.v720Port, selector) }
@@ -177,6 +212,20 @@ class LanCameraDetector(
         if (v720Open.await()) v720(ip, selector)?.let { send(it) }
         httpOpen.filter { it.second.await() }.forEach { (port, _) -> httpCamera(ip, port)?.let { send(it) } }
         vendor.awaitAll().filterNotNull().forEach { send(it) }
+        if (answered.value) survey(ip, selector)
+    }
+
+    private suspend fun ProducerScope<FoundCamera>.survey(ip: String, selector: TcpConnector) = coroutineScope {
+        val open = (options.onvifPorts + options.otherPorts + options.rtspPort).distinct().sorted()
+            .map { p -> async { p.takeIf { tcpOpen(ip, p, selector) } } }.awaitAll().filterNotNull()
+        if (ip != localIp()) _devices.update { l -> (l + NetworkDevice(ip, open)).sortedBy { it.host.substringAfterLast('.').toIntOrNull() ?: 0 } }
+        if (options.onvif) options.onvifPorts.filter { it in open }.firstOrNull { p ->
+            // The one question every ONVIF camera answers without a login.
+            runCatchingCancellable {
+                val url = "http://$ip:$p${com.camhub.app.model.DEFAULT_ONVIF_PATH}"
+                "GetSystemDateAndTimeResponse" in OnvifClient(http, url, "", "").call(url, Onvif.GET_SYSTEM_DATE_AND_TIME, authenticated = false)
+            }.getOrDefault(false)
+        }?.let { send(FoundCamera.of(FoundCameraKind.ONVIF, ip, it, "ONVIF camera $ip")) }
     }
 
     /** MJPEG stream first (best), else a still-image path. Both answer without credentials only on open cameras. */
@@ -185,15 +234,19 @@ class LanCameraDetector(
         CameraPaths.mjpeg.firstOrNull { looksLikeMjpeg(http, base + it, options.httpTimeoutMs) }?.let {
             return FoundCamera.of(FoundCameraKind.MJPEG, ip, port, "Camera $ip", "MJPEG $it")
         }
-        CameraPaths.snapshot.firstOrNull { runCatchingCancellable { fetchSnapshot(http, base + it, options.httpTimeoutMs); true }.getOrDefault(false) }?.let {
+        suspend fun picture(path: String) = runCatchingCancellable { fetchSnapshot(http, base + path, options.httpTimeoutMs); true }.getOrDefault(false)
+        // The same for an address that cannot exist: no camera.
+        CameraPaths.snapshot.firstOrNull { picture(it) }?.takeIf { !picture("/camhub-no-such-page.jpg") }?.let {
             return FoundCamera.of(FoundCameraKind.SNAPSHOT, ip, port, "Camera $ip", "Snapshot $it")
         }
         return null
     }
 
-    private suspend fun tcpOpen(ip: String, port: Int, selector: TcpConnector): Boolean =
+    /** [onAnswer]: something is there, even if it says no. */
+    private suspend fun tcpOpen(ip: String, port: Int, selector: TcpConnector, onAnswer: () -> Unit = {}): Boolean =
         withTimeoutOrNull(options.tcpTimeoutMs) {
-            runCatchingCancellable { selector.connect(ip, port).close(); true }.getOrDefault(false)
+            runCatchingCancellable { selector.connect(ip, port).close(); onAnswer(); true }
+                .getOrElse { if (it.message?.contains("refused", ignoreCase = true) == true) onAnswer(); false }
         } ?: false
 
     /** An open 554 alone proves little (NVRs, printers…): a real RTSP server answers `OPTIONS` with an `RTSP/1.x` status line. */

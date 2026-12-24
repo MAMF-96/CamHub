@@ -36,7 +36,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /** SOI + a baseline frame header saying [width] x 16. */
-private fun jpegOfWidth(width: Int) = byteArrayOf(
+internal fun jpegOfWidth(width: Int) = byteArrayOf(
     0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte(), 0, 4, 0, 0,
     0xFF.toByte(), 0xC0.toByte(), 0, 11, 8, 0, 16, (width shr 8).toByte(), width.toByte(), 1, 1, 0x11, 0,
     0xFF.toByte(), 0xD9.toByte(),

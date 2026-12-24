@@ -3,6 +3,7 @@ package com.camhub.app
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraProbeOptions
 import com.camhub.app.discovery.FixedAddress
+import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
 import com.camhub.app.integration.camera.CameraExtras
@@ -234,6 +235,29 @@ class RawCamerasLiveTest {
         // Left alone while another test's camera counts as in use.
         withTimeout(60_000) { while (search(CameraProbeOptions(webPort = 9, fixed = fixed)).map { it.kind to it.port }.toSet() != setOf(FoundCameraKind.SONY to 8098, FoundCameraKind.AMBARELLA to 7878, FoundCameraKind.SCOPE to 1000)) delay(2_000) }
         assertEquals(emptyList(), search(CameraProbeOptions(webPort = 9, fixed = fixed.map { it.copy(host = "192.0.2.1") })), "not on that network")
+    }
+
+    @Test fun aCameraWithANewAddressIsFollowed() = live {
+        hub.addIntegration(IntegrationConfig("", IntegrationKind.PPPP, "SIMC-123456-ABCDE", "127.0.0.9", port = 9))
+        withTimeout(30_000) { hub.integrations.first { l -> l.any { it.health is IntegrationHealth.Failed } } }
+        hub.followMoved(listOf(FoundCamera.of(FoundCameraKind.PPPP, "127.0.0.1", 32108, "OTHR-123456-ABCDE")))
+        assertEquals("127.0.0.9", hub.configs.single().host)
+        hub.followMoved(listOf(FoundCamera.of(FoundCameraKind.PPPP, "127.0.0.1", 32108, "SIMC-123456-ABCDE")))
+        assertEquals("127.0.0.1", hub.configs.single().host)
+    }
+
+    @Test fun routersAreNoCameras() = live {
+        fun detector(port: Int) = LanCameraDetector(http, CameraProbeOptions(scanSubnets = false, extraHosts = listOf("127.0.0.1"), httpPorts = listOf(port), v720Gateway = null, onvif = false, pvGateways = emptyList(), pvPort = 9, ziotPort = 9,
+            v720Port = 9, rtspPort = 9, dvripPort = 9, reolinkPort = 9, jieliPort = 9, ppppPort = 0, goProHost = null, webPort = 9, fixed = emptyList()), localIp = { null }, wifiIps = { emptyList() })
+        for (p in listOf(8094, 8088)) assertEquals(emptyList(), detector(p).detect().toList(), "$p")
+        // Added by an older version, and one the user named: only the first goes.
+        for (name in listOf("Camera 127.0.0.1", "Garden")) hub.addIntegration(IntegrationConfig("", IntegrationKind.CAMERA, name, "127.0.0.1", port = 8094))
+        withTimeout(35_000) { hub.integrations.first { l -> l.size == 2 && l.all { it.health is IntegrationHealth.Failed } } }
+        hub.dropMistaken(answering = setOf("127.0.0.1"), cameras = setOf("127.0.0.1"))
+        hub.dropMistaken(answering = emptySet(), cameras = emptySet())
+        assertEquals(2, hub.configs.size)
+        hub.dropMistaken(answering = setOf("127.0.0.1"), cameras = emptySet())
+        assertEquals(listOf("Garden"), hub.configs.map { it.name })
     }
 
     @Test fun oneSearchFindsThemAndAddsThem() = live {

@@ -52,8 +52,18 @@ private val WIFI_INTERFACES = listOf("wlan", "swlan", "eth", "p2p", "ap")
 actual fun wifiIpv4s(): List<String> = runCatching {
     java.net.NetworkInterface.getNetworkInterfaces().toList()
         .filter { n -> n.isUp && WIFI_INTERFACES.any { n.name.startsWith(it) } }
-        .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
+        .flatMap { it.interfaceAddresses }
+        .flatMap { a -> (a.address as? java.net.Inet4Address)?.hostAddress?.let { neighbours(it, a.networkPrefixLength.toInt()) }.orEmpty() }
 }.getOrDefault(emptyList())
+
+/** [ip], and one address in each other /24 of its network: mesh routers (Deco…) often hand out a /22. Larger ones would take too long. */
+internal fun neighbours(ip: String, prefix: Int): List<String> {
+    if (prefix !in 22..23) return listOf(ip)
+    val p = ip.split('.').map { it.toInt() }
+    val size = 1 shl (24 - prefix)
+    val first = p[2] / size * size
+    return listOf(ip) + (first until first + size).filter { it != p[2] }.map { "${p[0]}.${p[1]}.$it.1" }
+}
 
 actual fun aesCfb(key: ByteArray, iv: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray =
     javax.crypto.Cipher.getInstance("AES/CFB/NoPadding").run {

@@ -43,7 +43,7 @@ private fun cameraHttp() = HttpClient(MockEngine) {
     engine {
         addHandler {
             respond(
-                byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()),
+                jpegOfWidth(320),
                 headers = io.ktor.http.headersOf(io.ktor.http.HttpHeaders.ContentType, "image/jpeg"),
             )
         }
