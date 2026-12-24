@@ -91,7 +91,8 @@ class DeviceSmokeTest {
     /** The bar at the bottom: the name can be a heading too. */
     private fun tab(name: String) = tap { text(name); device.findObjects(By.text(name)).maxBy { it.visibleBounds.bottom } }
 
-    private fun desc(s: String, timeoutMs: Long = 20_000) = find(By.desc(s), s, timeoutMs)
+    /** Only the app's own: the phone's navigation bar has a "Back" too. */
+    private fun desc(s: String, timeoutMs: Long = 20_000) = find(By.desc(s).pkg(context.packageName), s, timeoutMs)
 
     /** An entry of the camera page's strip, which scrolls sideways. */
     private fun option(name: String) {
@@ -189,9 +190,7 @@ class DeviceSmokeTest {
         tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         Thread.sleep(3_000)
         assertTrue("WatchService" !in shell("dumpsys activity services ${context.packageName}"), "nothing left to watch: the service ends")
-        closePanel()
-        // Not the arrow: a motion alert may have come down over it.
-        device.pressBack()
+        back()
     }
 
     @Test
