@@ -206,7 +206,7 @@ class DeviceSmokeTest {
         screenshot("turn_off")
         tap { text("Stop in app") }
         text("Add camera")
-        tap { scrollTo(By.checkable(true).checked(false), "switch of the paused camera") }
+        tap { scrollTo(By.desc("Mini enabled").checked(false), "switch of the paused camera") }
         tap { text("Mini", 40_000) }
         text("Listen")
         tap { find(By.desc("Back"), "Back") }
