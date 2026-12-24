@@ -12,6 +12,9 @@ class CamHubApplication : Application() {
     /** Same for POST_NOTIFICATIONS (Android 13+), used by the camera-discovery notifier. */
     var notificationPermissionRequester: (() -> Unit)? = null
 
+    /** Asks for the location permission (needed to see Wi-Fi names) and returns once the user answered. */
+    var locationPermissionRequester: (suspend () -> Unit)? = null
+
     val container: AppContainer by lazy { AppContainer(AndroidHaptics(this)) }
 
     override fun onCreate() {

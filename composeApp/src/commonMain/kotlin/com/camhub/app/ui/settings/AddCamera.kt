@@ -54,6 +54,7 @@ import com.camhub.app.model.IntegrationKind
 import com.camhub.app.model.IntegrationStatus
 import com.camhub.app.model.normalizeV720DeviceId
 import com.camhub.app.presentation.CamHubViewModel
+import com.camhub.app.ui.discovery.LoginDialog
 import com.camhub.app.ui.components.Button
 import com.camhub.app.ui.components.GlassPanel
 import com.camhub.app.ui.components.IconTile
@@ -71,6 +72,11 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.V720 -> "كاميرات A9 / Naxclow الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.PV_NOVATEK -> "كاميرات LawMate PV (تطبيق PV Cam Viewer، مثل كوب القهوة PV-CC10W) عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.ZIOT -> "كاميرات تطبيق Z-IOT CAM الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
+    IntegrationKind.PPPP -> "الكاميرات الصغيرة X5 وA9 وأمثالها من تطبيقات LookCam وYsxLite وFtyCamPro… (تجريبي)"
+    IntegrationKind.JIELI -> "كاميرات لعب وطائرات ومناظير بشريحة Jieli عبر نقطة الاتصال الخاصة بها (تجريبي)"
+    IntegrationKind.DVRIP -> "كاميرات Xiongmai من تطبيقي XMEye وiCSee (بروتوكول DVRIP)"
+    IntegrationKind.GOPRO -> "GoPro HERO5 وHERO7 وHERO9 وغيرها عبر شبكة Wi-Fi الخاصة بها"
+    IntegrationKind.REOLINK -> "كاميرات Reolink الموصولة بالكهرباء دائماً (ليس طرازات البطارية)"
     IntegrationKind.GO2RTC -> "كل كاميرات خادم go2rtc أو Frigate دفعة واحدة"
 }
 
@@ -120,14 +126,16 @@ fun AddCameraFlow(vm: CamHubViewModel, arabic: Boolean, onDismiss: () -> Unit) {
 @Composable
 private fun KindBadge() = IconTile(Lucide.Video, MaterialTheme.colorScheme.primary, size = 40.dp, iconSize = 18.dp)
 
-/** One added camera with its live health: tap to edit, switch to pause, bin to remove (asks first). */
+/** One added camera with its live health: tap to edit (where [editable]), switch to pause, bin to remove (asks first). */
 @Composable
-internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubViewModel, onDialog: (open: Boolean) -> Unit = {}) {
+internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubViewModel, editable: Boolean = false, onDialog: (open: Boolean) -> Unit = {}) {
     var editing by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
-    LaunchedEffect(editing, removing) { onDialog(editing || removing) }
+    var loggingIn by remember { mutableStateOf(false) }
+    LaunchedEffect(editing, removing, loggingIn) { onDialog(editing || removing || loggingIn) }
     val name = st.config.name
     if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
+    if (loggingIn) LoginDialog(name, st.config.username, arabic, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text(if (arabic) "إزالة «$name»؟" else "Remove “$name”?") },
@@ -139,17 +147,20 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
     val (color, health) = when (val h = st.health) {
         IntegrationHealth.Online -> (if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF15803D) else HomeColors.Mint) to (if (arabic) "متصلة" else "Online")
         IntegrationHealth.Connecting -> MaterialTheme.colorScheme.tertiary to (if (arabic) "جارٍ الاتصال…" else "Connecting…")
-        is IntegrationHealth.Failed -> MaterialTheme.colorScheme.error to (if (arabic) "لا تستجيب: " else "Not reachable: ") + h.message
+        is IntegrationHealth.Failed -> MaterialTheme.colorScheme.error to (if (h.wrongLogin) (if (arabic) "تطلب كلمة مرور" else "Wants a password") else (if (arabic) "لا تستجيب: " else "Not reachable: ") + h.message)
         IntegrationHealth.Stopped -> muted to (if (st.config.enabled) (if (arabic) "متوقفة" else "Stopped") else (if (arabic) "موقوفة مؤقتاً" else "Paused"))
     }
-    GlassPanel(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(onClickLabel = if (arabic) "تعديل" else "Edit") { editing = true }, contentPadding = 14.dp) {
+    GlassPanel(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = editable, onClickLabel = if (arabic) "تعديل" else "Edit") { editing = true }, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KindBadge()
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                st.config.kind.hotspotPrefix?.let { if (st.health is IntegrationHealth.Failed && CameraHotspot.supported) HotspotButton(arabic, it, st.config.password) }
+                val failed = st.health as? IntegrationHealth.Failed
+                if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
+                // Lives on its own hotspot: go there.
+                else if (failed != null && st.config.kind.defaultHost.isNotEmpty() && st.config.host == st.config.kind.defaultHost) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
             }
             Switch(
                 checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
@@ -168,6 +179,8 @@ internal fun isValidHost(host: String): Boolean {
     return if (parts.all { p -> p.isNotEmpty() && p.all { it in '0'..'9' } }) parts.size == 4 && parts.all { it.length <= 3 && it.toInt() <= 255 }
     else Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?").matches(host)
 }
+
+private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK)
 
 @Composable
 private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSave: (IntegrationConfig) -> Unit, onDismiss: () -> Unit) {
@@ -198,9 +211,19 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                             IntegrationKind.V720 -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا (اسمها عادةً يبدأ بـ Nax_ أو بمعرّف الكاميرا، مثل Nax_22000A000001)، ثم أضِفها. العنوان الافتراضي 192.168.169.1 والمنفذ 6123. ميزة تجريبية: الفيديو والاستماع والتحدث والأشعة تحت الحمراء والقلب وبطاقة SD."
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
                             IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
-                                else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view (Android only), record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
+                                else "Join this device's Wi-Fi to the camera's network (password 88888888 by default; Viofo dashcams, which work the same way in part, 12345678), then add. Default address 192.168.1.254, port 80, no username or password. Live view (Android only), record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
                             IntegrationKind.ZIOT -> if (arabic) "شغّل الكاميرا واربط Wi-Fi لهذا الجهاز بنقطة اتصالها (اسمها يبدأ بـ ZIOT)، ثم أضِفها. العنوان الافتراضي 192.168.1.1 والمنفذ 7070. ميزة تجريبية. إن كانت الكاميرا مربوطة بشبكة المنزل فأعد ضبطها أولاً: هناك لا تتصل إلا بخادم الشركة."
                                 else "Switch the camera on, connect this device's Wi-Fi to its hotspot (name starts with ZIOT), then add. Default address 192.168.1.1, port 7070. Experimental. If the camera was put on your home Wi-Fi, reset it first: there it only talks to its maker's cloud."
+                            IntegrationKind.PPPP -> if (arabic) "اربط Wi-Fi لهذا الجهاز بشبكة الكاميرا (اسمها عادةً رقمها مثل DGOK-123456-ABCDE) أو أدخل عنوانها على شبكة المنزل. المنفذ 32108. اتركه بلا مستخدم وكلمة مرور لاستخدام كلمة المصنع."
+                                else "Join this device's Wi-Fi to the camera's (usually named after its ID, like DGOK-123456-ABCDE) or enter its address at home. Port 32108. Leave user and password empty for the maker's own."
+                            IntegrationKind.JIELI -> if (arabic) "اربط Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا، ثم أضِفها. العنوان الافتراضي 192.168.80.1 والمنفذ 3333."
+                                else "Join this device's Wi-Fi to the camera's hotspot, then add. Default address 192.168.80.1, port 3333."
+                            IntegrationKind.DVRIP -> if (arabic) "أدخل عنوان IP للكاميرا. المنفذ 34567. اسم المستخدم admin عادةً، وكلمة المرور هي كلمة الكاميرا في XMEye أو iCSee."
+                                else "Enter the camera's IP. Port 34567. The username is usually admin, the password the camera's own from XMEye or iCSee."
+                            IntegrationKind.GOPRO -> if (arabic) "شغّل الاتصال اللاسلكي في GoPro واربط Wi-Fi لهذا الجهاز بها. الاسم وكلمة المرور على شاشتها (التفضيلات ← الاتصالات)."
+                                else "Switch on wireless in the GoPro and join this device's Wi-Fi to it. Name and password are on its screen (Preferences › Connections)."
+                            IntegrationKind.REOLINK -> if (arabic) "أدخل عنوان IP للكاميرا وكلمة مرور admin من تطبيق Reolink. المنفذ 9000."
+                                else "Enter the camera's IP and the admin password from the Reolink app. Port 9000."
                             IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554 (أندرويد)، ولقطات على iOS. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
                                 else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554 (Android), snapshots on iOS. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },
@@ -215,7 +238,7 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f), isError = portNumber == null,
                             supportingText = if (portNumber == null) ({ Text("1–65535") }) else null)
                     }
-                    if (k == IntegrationKind.CAMERA || k == IntegrationKind.GO2RTC) {
+                    if (k in LOGIN_KINDS) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(user, { user = it }, label = { Text(if (arabic) "المستخدم" else "Username") }, singleLine = true, modifier = Modifier.weight(1f))
                             OutlinedTextField(pass, { pass = it }, label = { Text(if (arabic) "كلمة المرور" else "Password") }, singleLine = true,
@@ -260,7 +283,7 @@ private fun CameraFields(
             CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP — يعمل على أندرويد وiOS (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG — plays on Android and iOS (ESP32-CAM, IP Webcam app…)."
             CameraProtocol.SNAPSHOT -> if (arabic) "صورة ثابتة كل ثانية — الأخف على الشبكة." else "A still every second — lightest on the network."
             CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان؛ العرض المباشر على أندرويد، ولقطات على iOS." else "Full video + audio; live on Android, snapshots on iOS."
-            CameraProtocol.ONVIF -> if (arabic) "يقرأ عناوين البث واللقطات من الكاميرا (Hikvision وDahua وReolink وTapo…)." else "Asks the camera for its stream & snapshot URLs (Hikvision, Dahua, Reolink, Tapo…)."
+            CameraProtocol.ONVIF -> if (arabic) "يقرأ عناوين البث واللقطات من الكاميرا (Hikvision وDahua وReolink وTapo…). في Tapo أنشئ أولاً «حساب الكاميرا» من الإعدادات المتقدمة في تطبيقها." else "Asks the camera for its stream & snapshot URLs (Hikvision, Dahua, Reolink, Tapo…). Tapo: first make a “Camera Account” in the Tapo app, Advanced settings."
         },
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

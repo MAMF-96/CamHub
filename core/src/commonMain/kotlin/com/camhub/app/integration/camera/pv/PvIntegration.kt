@@ -4,6 +4,7 @@ import com.camhub.app.debug.DebugLogger
 import com.camhub.app.debug.LogChannel
 import com.camhub.app.debug.LogDirection
 import com.camhub.app.integration.Integration
+import com.camhub.app.integration.camera.CameraFiles
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.integration.deviceId
 import com.camhub.app.model.CameraStreamKind
@@ -98,7 +99,7 @@ data class PvState(
 data class PvNotice(val deviceId: String, val cameraName: String, val event: NvtEvent, val fromApp: Boolean)
 
 /** The UI-facing side of a connected PV camera (controls, SD card, the RTSP pause the player observes). */
-interface PvCamera {
+interface PvCamera : CameraFiles {
     val state: StateFlow<PvState>
     /**
      * True while a record / photo / mode command runs, and for ~1 s after: the RTSP player must close its session
@@ -118,11 +119,9 @@ interface PvCamera {
     suspend fun syncTime()
     suspend fun formatSd()
     /** Files on the card, newest first. Recording is paused while listing (the firmware does not list while recording). */
-    suspend fun listFiles(): List<PvFile>
-    fun download(file: PvFile): Flow<PvTransfer>
-    suspend fun deleteFile(file: PvFile)
+    override suspend fun listFiles(): List<PvFile>
     /** `cmd=4001` thumbnail JPEG, or null when the firmware does not serve one. */
-    suspend fun thumbnail(file: PvFile): ByteArray?
+    override suspend fun thumbnail(file: PvFile): ByteArray?
 }
 
 /** Process-wide lookup from CAMERA device id to its connected PV camera (like [com.camhub.app.integration.camera.v720.V720Streams]). */

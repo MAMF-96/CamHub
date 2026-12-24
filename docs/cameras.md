@@ -1,6 +1,8 @@
 # Cameras
 
-Add cameras with **Add camera** (or accept a discovered one on the Cameras tab). Camera kinds:
+New cameras on the Wi-Fi are added by themselves (Settings switches that off). **Add camera** searches at once: first the network the phone is on, then camera hotspots nearby, which it joins. For the names of hotspots Android wants the location permission; the app asks only when it gets that far and never reads a position. It asks for a password only when the camera or its hotspot has one the app does not know. One address is one camera: of several ways to reach it the best one is taken. A camera you removed stays away until **Add camera** is tapped again.
+
+With **Settings, Add by hand** you enter kind, address and port yourself. Camera kinds:
 
 | Kind | For | Default port |
 |---|---|---|
@@ -8,6 +10,11 @@ Add cameras with **Add camera** (or accept a discovered one on the Cameras tab).
 | V720 camera (AP) (`V720`) | Naxclow V720 and A9 mini cameras in hotspot mode, experimental | 6123 (host 192.168.169.1) |
 | PV camera (LawMate) (`PV_NOVATEK`) | LawMate PV-series cameras (PV-CC10W coffee cup) | 80 (host 192.168.1.254) |
 | Z-IoT camera (AP) (`ZIOT`) | Z-IOT CAM mini cameras (X5…) in hotspot mode, experimental | 7070 (host 192.168.1.1) |
+| PPPP mini camera (`PPPP`) | Hotspot or home Wi-Fi mini cameras of LookCam, YsxLite, FtyCamPro and similar apps | 32108 (UDP) |
+| Jieli camera (`JIELI`) | Toy drones, scopes and mini cameras with a Jieli chip, hotspot mode | 3333 (host 192.168.80.1) |
+| XMEye camera (`DVRIP`) | Xiongmai cameras and recorders (XMEye, iCSee) | 34567 |
+| GoPro (`GOPRO`) | HERO5, HERO7, HERO9 and others on their own Wi-Fi | 80 (host 10.5.5.9) |
+| Reolink (`REOLINK`) | Mains-powered Reolink cameras | 9000 |
 | go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554 (Android), JPEG stills | 1984 |
 
 ## IP, ONVIF and MJPEG
@@ -23,6 +30,26 @@ Two IP cameras get their own controls under the picture:
 
 ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (protocol Auto or ONVIF).
 
+**Tapo**: first make a "Camera Account" in the Tapo app (camera settings, Advanced). Use it as user name and password.
+
+## The camera page
+
+Black, like a phone's camera app. Shutter in the middle, video button and last photo beside it, the camera's battery in the top corner when the camera tells it. The strip above the shutter shows what this camera can do: listen, talk, night, light, move, SD card and so on. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
+
+## PPPP, Jieli, XMEye, Reolink, GoPro
+
+None of these was ever tried on a real camera, only against `tools/camera-sim/raw_cameras.py`.
+
+| | Works in the simulator | Not included |
+|---|---|---|
+| PPPP | Video, battery, light, night IR, turning, restart | Sound; models on port 20190 |
+| Jieli | JPEG video | Models that send H.264; controls |
+| XMEye | H.264 video (H.265 built in, untried), G.711 sound, turning, HD/SD | Recorders with several cameras: the first only |
+| Reolink | H.264 video (H.265 built in, untried), turning, HD/SD | Sound; battery models (they use another way in) |
+| GoPro | Preview, battery, record, photo, mode, files on the card | Sound; switching it on over Bluetooth: turn on its wireless by hand. HERO7 White and Silver may have no preview. A HERO5 may ask to be paired once in GoPro's app |
+
+XMEye and Reolink lock the account after several wrong passwords, so after a refusal the app tries again only every 10 minutes, or at once with a new password.
+
 ## Automatic recording
 
 | | |
@@ -30,7 +57,7 @@ ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (prot
 | Cameras | Every camera with a picture stream or snapshots. Not RTSP-only cameras (PV) |
 | Android | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
 | iOS | Only while the app is open: iOS gives apps no lasting background time |
-| Files | AVI, up to 5 pictures a second, with sound from V720 and Z-IoT cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
+| Files | AVI, up to 5 pictures a second, with sound from V720, Z-IoT and XMEye cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
 
 Night boost changes only what is shown, not what is saved.
 
@@ -82,4 +109,4 @@ Format the card from the camera panel (Format SD on V720) when you can. Novatek 
 
 ## Not hardware-verified
 
-Only V720 live view was verified on a real device. Everything else about cameras was tested against simulators and recorded fixtures.
+Only V720 live view was verified on a real device. Everything else, all cameras added in 1.4.0 included, was tested against simulators and recorded fixtures.

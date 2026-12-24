@@ -53,7 +53,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.camhub.app.integration.camera.pv.NvtEventType
 import com.camhub.app.integration.camera.pv.PvFile
 import com.camhub.app.integration.camera.pv.PvTransfer
-import com.camhub.app.integration.camera.pv.PvCamera
+import com.camhub.app.integration.camera.CameraFiles
 import com.camhub.app.integration.camera.pv.PvNotice
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.media.MediaSaver
@@ -111,11 +111,11 @@ suspend fun savePvDownload(done: PvTransfer.Done, cameraName: String) = try {
 }
 
 /**
- * The PV camera's SD card: every file (`cmd=3015`), newest first, with size, locked badge and a thumbnail where the
+ * A PV or GoPro camera's SD card: every file (`cmd=3015`), newest first, with size, locked badge and a thumbnail where the
  * firmware serves one (`cmd=4001`). Download streams the file over HTTP into the app's media folder; delete asks first.
  */
 @Composable
-fun PvSdCardDialog(cam: PvCamera, cameraName: String, arabic: Boolean, onDismiss: () -> Unit, onNotice: (CaptureNotice) -> Unit) {
+fun PvSdCardDialog(cam: CameraFiles, cameraName: String, arabic: Boolean, onDismiss: () -> Unit, onNotice: (CaptureNotice) -> Unit) {
     val scope = rememberCoroutineScope()
     var files by remember { mutableStateOf<List<PvFile>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }

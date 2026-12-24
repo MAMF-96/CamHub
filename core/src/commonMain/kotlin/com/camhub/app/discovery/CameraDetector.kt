@@ -3,7 +3,10 @@ package com.camhub.app.discovery
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraPaths
 import com.camhub.app.integration.camera.ZiotCameraProbe
+import com.camhub.app.integration.camera.RawCameraProbe
 import com.camhub.app.integration.camera.discoverOnvifCameras
+import com.camhub.app.integration.camera.findGoPro
+import com.camhub.app.integration.camera.findPpppCameras
 import com.camhub.app.integration.camera.fetchSnapshot
 import com.camhub.app.integration.camera.looksLikeMjpeg
 import com.camhub.app.integration.camera.runCatchingCancellable
@@ -17,10 +20,12 @@ import com.camhub.app.integration.camera.v720.V720StreamDecoder
 import com.camhub.app.integration.net.TcpConnector
 import com.camhub.app.model.IntegrationKind
 import com.camhub.app.platform.localIpv4
+import com.camhub.app.platform.wifiIpv4s
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.readAvailable
 import io.ktor.utils.io.writeByteArray
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -56,6 +61,14 @@ data class CameraProbeOptions(
     val pvGateways: List<String> = listOf(Nvt.DEFAULT_HOST, Hisi.DEFAULT_HOST),
     /** RTSP port of Z-IoT cameras on their hotspot (192.168.1.1, always on the phone's subnet then). */
     val ziotPort: Int = IntegrationKind.ZIOT.defaultPort,
+    val dvripPort: Int = IntegrationKind.DVRIP.defaultPort,
+    val reolinkPort: Int = IntegrationKind.REOLINK.defaultPort,
+    val jieliPort: Int = IntegrationKind.JIELI.defaultPort,
+    /** UDP: asked all at once. 0 = skip. */
+    val ppppPort: Int = IntegrationKind.PPPP.defaultPort,
+    val goProPort: Int = IntegrationKind.GOPRO.defaultPort,
+    /** GoPros only ever have this address, on their own Wi-Fi. */
+    val goProHost: String? = IntegrationKind.GOPRO.defaultHost,
     val onvif: Boolean = true,
     val onvifTimeoutMs: Long = 3_000,
     val tcpTimeoutMs: Long = 700,
@@ -77,7 +90,7 @@ fun interface VendorCameraProbe {
  */
 class PvCameraProbe(private val http: HttpClient, private val port: Int = Nvt.HTTP_PORT, private val timeoutMs: Long = 2_500) : VendorCameraProbe {
     override suspend fun probe(host: String, selector: TcpConnector): FoundCamera? = withTimeoutOrNull(2 * timeoutMs + 1_000) {
-        val open = withTimeoutOrNull(timeoutMs) { runCatchingCancellable { selector.connect(host, port).close(); true }.getOrDefault(false) } ?: false
+        val open = withTimeoutOrNull(minOf(timeoutMs, 1_000)) { runCatchingCancellable { selector.connect(host, port).close(); true }.getOrDefault(false) } ?: false
         if (!open) return@withTimeoutOrNull null
         novatek(host) ?: hisi(host)
     }
@@ -101,9 +114,11 @@ class LanCameraDetector(
     private val http: HttpClient,
     private val options: CameraProbeOptions = CameraProbeOptions(),
     private val localIp: () -> String? = ::localIpv4,
+    private val wifiIps: () -> List<String> = ::wifiIpv4s,
     private val configuredHosts: () -> Collection<String> = { emptyList() },
     private val vendorProbes: List<VendorCameraProbe> = listOf(
         PvCameraProbe(http, options.pvPort, options.httpTimeoutMs.coerceAtLeast(2_000)), ZiotCameraProbe(options.ziotPort, options.tcpTimeoutMs),
+        RawCameraProbe(options),
     ),
 ) : CameraDetector {
 
@@ -115,6 +130,8 @@ class LanCameraDetector(
                 if (options.onvif) launch { onvif() }
                 val hosts = hostsToProbe()
                 hosts.forEach { ip -> launch { gate.withPermit { probeHost(ip, selector) } } }
+                if (options.ppppPort != 0) launch { findPpppCameras(hosts, options.ppppPort).forEach { send(it) } }
+                options.goProHost?.let { h -> launch { findGoPro(http, h, options.goProPort)?.let { send(it) } } }
                 options.v720Gateway?.takeIf { it !in hosts }?.let { gw ->
                     launch { gate.withPermit { v720(gw, selector)?.let { send(it) } } }
                 }
@@ -128,7 +145,7 @@ class LanCameraDetector(
     }
 
     private fun hostsToProbe(): List<String> {
-        val subnets = if (options.scanSubnets) (listOfNotNull(localIp()) + configuredHosts()).mapNotNull { LanScanner.subnetOf(it) }.toSet() else emptySet()
+        val subnets = if (options.scanSubnets) (listOfNotNull(localIp()) + wifiIps() + configuredHosts()).mapNotNull { LanScanner.subnetOf(it) }.toSet() else emptySet()
         return (subnets.flatMap { s -> (1..254).map { "$s.$it" } } + options.extraHosts).distinct()
     }
 
@@ -142,13 +159,14 @@ class LanCameraDetector(
 
     private suspend fun ProducerScope<FoundCamera>.probeHost(ip: String, selector: TcpConnector) = coroutineScope {
         val rtspOpen = async { tcpOpen(ip, options.rtspPort, selector) }
+        val vendor = vendorProbes.map { v -> async { v.probe(ip, selector) } }
         val v720Open = async { tcpOpen(ip, options.v720Port, selector) }
         val httpOpen = options.httpPorts.map { p -> p to async { tcpOpen(ip, p, selector) } }
         if (rtspOpen.await() && rtspOptions(ip, options.rtspPort, selector))
             send(FoundCamera.of(FoundCameraKind.RTSP, ip, options.rtspPort, "Camera $ip", "RTSP"))
         if (v720Open.await()) v720(ip, selector)?.let { send(it) }
         httpOpen.filter { it.second.await() }.forEach { (port, _) -> httpCamera(ip, port)?.let { send(it) } }
-        vendorProbes.forEach { v -> v.probe(ip, selector)?.let { send(it) } }
+        vendor.awaitAll().filterNotNull().forEach { send(it) }
     }
 
     /** MJPEG stream first (best), else a still-image path. Both answer without credentials only on open cameras. */

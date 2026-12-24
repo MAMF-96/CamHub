@@ -249,6 +249,8 @@ class CameraIntegration(
             explicit?.startsWith("rtsp://") == true -> CameraEndpoints(rtsp(explicit), CameraStreamKind.RTSP, snap, hasAudio = o?.hasAudio, ptz = o?.ptz)
             o?.streamUrl != null -> o.copy(snapshotUrl = snap)
             snap != null -> CameraEndpoints(null, CameraStreamKind.SNAPSHOT, snap, hasAudio = false, ptz = o?.ptz)
+            explicit == null && onvifAuthError != null -> throw onvifAuthError
+            explicit == null && config.username.isBlank() && rtspWantsLogin(rtsp("/")) -> throw LoginRefusedException("The camera asks for a password")
             tcpProbe(config.host, CameraPaths.RTSP_PORT) -> CameraEndpoints(rtsp(explicit ?: "/"), CameraStreamKind.RTSP, null, hasAudio = null, ptz = o?.ptz)
             else -> throw onvifAuthError ?: IllegalStateException("No ONVIF, MJPEG, snapshot or RTSP answer from ${config.host}")
         }

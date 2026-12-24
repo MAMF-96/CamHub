@@ -3,12 +3,16 @@ package com.camhub.app.media
 import android.Manifest
 import android.content.ContentUris
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.util.Size
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 
 /** Android: MediaStore `Pictures/CamHub` + `Movies/CamHub` (API 29+), else the plain folders [MediaSaver] used. */
@@ -59,6 +63,17 @@ actual object MediaLibrary {
                 MediaItem(f.name, f.absolutePath, if (video) "video/x-msvideo" else "image/jpeg", video, f.length(), f.lastModified(), f.absolutePath)
             }
         }
+    }
+
+    actual suspend fun thumbnail(item: MediaItem): ByteArray? = withContext(Dispatchers.IO) {
+        runCatching {
+            val bitmap = when {
+                item.ref.startsWith("content://") -> if (Build.VERSION.SDK_INT >= 29) ctx.contentResolver.loadThumbnail(Uri.parse(item.ref), Size(256, 256), null) else null
+                item.isVideo -> null
+                else -> BitmapFactory.decodeFile(item.ref, BitmapFactory.Options().apply { inSampleSize = 4 })
+            }
+            bitmap?.let { b -> ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray() }
+        }.getOrNull()
     }
 
     actual suspend fun delete(item: MediaItem): Boolean = withContext(Dispatchers.IO) {

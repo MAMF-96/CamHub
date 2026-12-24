@@ -40,3 +40,9 @@ object NoOpSystemNotifier : SystemNotifier {
     override fun notify(title: String, body: String, tag: String, image: ByteArray?) = Unit
     override fun requestPermission() = Unit
 }
+
+/** This phone's addresses on Wi-Fi networks, a joined camera hotspot included. */
+expect fun wifiIpv4s(): List<String>
+
+/** AES-128 in CFB mode (128-bit segments). */
+expect fun aesCfb(key: ByteArray, iv: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray

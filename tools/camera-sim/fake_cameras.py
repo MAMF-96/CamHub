@@ -11,6 +11,7 @@ Simulates (TCP/UDP servers bind 127.0.0.1 except WS-Discovery, which listens on 
   - "IP Webcam" Android app on TCP :8092: /video, /shot.jpg, /status.json, torch / front camera / night vision / focus.
   - go2rtc server on TCP :1984: /api/streams and /api/frame.jpeg, streams "porch" and "Back yard" (no RTSP).
   - Z-IoT camera (hotspot mode): one viewer at a time (a second connection ends the first), RTSP motion-JPEG at /webcam, over the connection on TCP :7070, only over UDP on :7071.
+  - PPPP, Jieli, XMEye, Reolink and GoPro: see raw_cameras.py.
   GET /sim/state on :8090, :8092 and :1984 is a sim-only hook that reports state and commands.
 
 Requires only the python3 standard library. Pillow is optional: if it is installed, snapshots are drawn
@@ -744,5 +745,6 @@ for port, handler in ((8090, Esp32Web), (8091, Esp32Stream), (8092, IpWebcam), (
         threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", port), handler).serve_forever, daemon=True).start()
     except OSError as e:
         print("sim on", port, "disabled:", e, flush=True)
+import raw_cameras; raw_cameras.start(jpeg)
 print("cam sims ready", flush=True)
 while True: time.sleep(3600)

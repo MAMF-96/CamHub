@@ -20,6 +20,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Joining a camera's hotspot from the app; also what the connectedDevice service type asks for. -->
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <!-- "Add camera" looks for camera hotspots nearby; Android gives Wi-Fi names only with the location permission. Asked for then, never used for a position. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-feature android:name="android.hardware.location" android:required="false" />
+    <uses-feature android:name="android.hardware.location.gps" android:required="false" />
 
     <application
         android:name=".CamHubApplication"

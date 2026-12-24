@@ -20,6 +20,8 @@ expect object MediaLibrary {
     val canOpen: Boolean
     /** Newest first. Never throws: unreadable folders are empty. */
     suspend fun list(): List<MediaItem>
+    /** Small JPEG, or null when the system cannot make one. */
+    suspend fun thumbnail(item: MediaItem): ByteArray?
     suspend fun delete(item: MediaItem): Boolean
     fun open(item: MediaItem): Boolean
 }

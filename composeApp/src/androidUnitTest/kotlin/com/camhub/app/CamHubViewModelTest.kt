@@ -1,6 +1,9 @@
 package com.camhub.app
 
 import com.camhub.app.di.AppContainer
+import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.discovery.FoundCameraKind
+import com.camhub.app.discovery.filterFoundCameras
 import com.camhub.app.model.CameraProtocol
 import com.camhub.app.model.IntegrationConfig
 import com.camhub.app.model.IntegrationKind
@@ -80,5 +83,14 @@ class CamHubViewModelTest {
             assertEquals(4, again.cameraColumns.value)
             assertEquals(listOf("Porch"), withTimeout(5_000) { again.integrations.first { it.isNotEmpty() } }.map { it.config.name })
         } finally { second.appScope.cancel() }
+    }
+
+    @Test fun foundCamerasAreAddedOnceAndStayAwayWhenRemoved() = runBlocking<Unit> {
+        val found = listOf(FoundCamera.of(FoundCameraKind.MJPEG, "127.0.0.1", 9, "Yard"))
+        assertEquals(listOf("Yard"), container.hub.addFound(found).map { it.name })
+        assertEquals(emptyList(), container.hub.addFound(found))
+        vm.removeIntegration(container.hub.configs.single().id)
+        withTimeout(5_000) { vm.integrations.first { it.isEmpty() } }
+        assertEquals(emptyList(), filterFoundCameras(found, container.hub.configs, container.cameraDiscoveryStore.settings.value.dismissed))
     }
 }

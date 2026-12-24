@@ -2,7 +2,7 @@ package com.camhub.app
 
 import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.discovery.FoundCameraKind
-import com.camhub.app.discovery.isAlreadyAdded
+import com.camhub.app.discovery.filterFoundCameras
 import com.camhub.app.discovery.mergeFoundCameras
 import com.camhub.app.integration.camera.pv.Hisi
 import com.camhub.app.integration.camera.pv.HisiSd
@@ -178,9 +178,8 @@ class PvProtocolTest {
         assertEquals("pv_novatek://192.168.1.254", pv.pairAddress)
         assertEquals("pv_novatek://127.0.0.1:8085", FoundCamera.of(FoundCameraKind.PV, "127.0.0.1", 8085, "x").pairAddress)
         assertEquals(2, mergeFoundCameras(listOf(pv, rtsp)).size)
-        val pvInt = IntegrationConfig("p", IntegrationKind.PV_NOVATEK, "Cup", "192.168.1.254")
         val camInt = IntegrationConfig("c", IntegrationKind.CAMERA, "Cam", "192.168.1.254")
-        assertTrue(isAlreadyAdded(pv, listOf(pvInt)))
-        assertFalse(isAlreadyAdded(pv, listOf(camInt)))
+        assertEquals(listOf(pv), filterFoundCameras(listOf(rtsp, pv), emptyList(), emptySet()), "one address, one camera: the better way to it")
+        assertTrue(filterFoundCameras(listOf(rtsp, pv), listOf(camInt), emptySet()).isEmpty())
     }
 }

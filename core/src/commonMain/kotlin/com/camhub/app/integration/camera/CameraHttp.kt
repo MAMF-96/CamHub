@@ -24,15 +24,14 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
-class CameraHttpException(message: String) : Exception(message)
+open class CameraHttpException(message: String) : Exception(message)
 
 /** [runCatching] that never swallows coroutine cancellation (use for anything wrapping suspend calls). */
 inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
     try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Result.failure(e) }
 
-private fun statusError(code: HttpStatusCode): Nothing = throw CameraHttpException(
-    if (code == HttpStatusCode.Unauthorized) "Wrong camera username or password (HTTP 401)" else "Camera answered HTTP ${code.value}",
-)
+private fun statusError(code: HttpStatusCode): Nothing =
+    throw if (code == HttpStatusCode.Unauthorized) LoginRefusedException("Wrong camera username or password (HTTP 401)") else CameraHttpException("Camera answered HTTP ${code.value}")
 
 // Copy-on-write list swapped with compare-and-set: safe from any thread, readers always see a complete list.
 @OptIn(ExperimentalAtomicApi::class)
@@ -122,9 +121,19 @@ internal suspend fun fetchText(http: HttpClient, url: String, credentialHost: St
 /**
  * Live JPEG frames from an MJPEG (`multipart/x-mixed-replace`) stream. Cold: the HTTP request
  * opens on collect and closes when the collector is cancelled (e.g. leaving composition).
- * An `rtsp://` address is motion-JPEG over RTSP, see [rtspJpegFrames].
+ * An `rtsp://` address is motion-JPEG over RTSP, see [rtspJpegFrames]; other schemes are cameras with a protocol of their own.
  */
-fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): Flow<ByteArray> = if (url.startsWith("rtsp://")) rtspJpegFrames(url) else channelFlow {
+fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): Flow<ByteArray> = when (url.substringBefore("://")) {
+    "rtsp" -> rtspJpegFrames(url)
+    "pppp" -> ppppFrames(url)
+    "jieli" -> jieliFrames(url)
+    "dvrip" -> dvripFrames(url)
+    "reolink" -> reolinkFrames(url)
+    "gopro" -> goProFrames(http, url)
+    else -> httpMjpegFrames(http, url, credentialHost)
+}
+
+private fun httpMjpegFrames(http: HttpClient, url: String, credentialHost: String?): Flow<ByteArray> = channelFlow {
     authenticatedGet(
         http, url, credentialHost,
         {

@@ -1,5 +1,10 @@
 package com.camhub.app.ui
 
+import com.camhub.app.model.SmartDevice
+import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -64,7 +69,7 @@ import com.camhub.app.ui.cameras.CamerasScreen
 import com.camhub.app.ui.components.AmbientBackground
 import com.camhub.app.ui.components.GlassPanel
 import com.camhub.app.ui.components.HairlineDivider
-import com.camhub.app.ui.device.CameraPanel
+import com.camhub.app.ui.device.CameraPage
 import com.camhub.app.ui.discovery.CameraDiscoveryEffects
 import com.camhub.app.ui.settings.SettingsScreen
 import com.camhub.app.ui.strings.ArStrings
@@ -82,6 +87,7 @@ import com.camhub.app.ui.theme.mono
 private val EXPANDED_WIDTH = 840.dp
 /** Wide enough for sidebar + content + a persistent inspector column. */
 private val WIDE_WIDTH = 1200.dp
+private val LOW_HEIGHT = 480.dp
 
 @Composable
 fun App(container: AppContainer) {
@@ -101,12 +107,20 @@ fun App(container: AppContainer) {
             CameraDiscoveryEffects(container)
             AmbientBackground {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    if (maxWidth >= EXPANDED_WIDTH) ExpandedShell(vm, arabic, wide = maxWidth >= WIDE_WIDTH) else CompactShell(vm, arabic)
+                    // One page for both shells: turning the device moves it, with its stream, talk and recording.
+                    val page = remember(vm) { movableContentOf<PageUse> { p -> CameraPage(p.camera, vm, p.arabic, p.onClose, p.modifier, p.backArrow, p.fullscreen, p.onFullscreen) } }
+                    // A phone held sideways is wide, but too low for the side panel.
+                    if (maxWidth >= EXPANDED_WIDTH && maxHeight >= LOW_HEIGHT) ExpandedShell(vm, arabic, wide = maxWidth >= WIDE_WIDTH, page) else CompactShell(vm, arabic, page)
                 }
             }
         }
     }
 }
+
+private class PageUse(
+    val camera: SmartDevice, val arabic: Boolean, val onClose: () -> Unit, val modifier: Modifier = Modifier,
+    val backArrow: Boolean = true, val fullscreen: Boolean = false, val onFullscreen: (() -> Unit)? = null,
+)
 
 private class Dest(val tab: AppTab, val icon: ImageVector, val label: (Strings) -> String)
 
@@ -117,12 +131,21 @@ private val Destinations = listOf(
 
 /** Phones: top bar + bottom bar; a camera opens full-page inside the Cameras tab. Insets handled by Scaffold (edge-to-edge / iOS safe area). */
 @Composable
-private fun CompactShell(vm: CamHubViewModel, arabic: Boolean) {
+private fun CompactShell(vm: CamHubViewModel, arabic: Boolean, page: @Composable (PageUse) -> Unit) {
     val s = LocalStrings.current
     val tab by vm.tab.collectAsState()
     val newCameras = vm.foundCameras.collectAsState().value.size
+    val camera = vm.selectedDevice.collectAsState().value.takeIf { tab == AppTab.CAMERAS }
     val snackbar = remember { SnackbarHostState() }
     Messages(vm, snackbar)
+    CameraBars(vm, camera != null)
+    if (camera != null) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            page(PageUse(camera, arabic, { vm.selectDevice(null) }, Modifier.windowInsetsPadding(WindowInsets.safeDrawing)))
+            Box(Modifier.align(Alignment.BottomCenter).navigationBarsPadding()) { HomeSnackbarHost(snackbar) }
+        }
+        return
+    }
 
     Scaffold(
         containerColor = Color.Transparent,
@@ -165,28 +188,40 @@ private fun CompactShell(vm: CamHubViewModel, arabic: Boolean) {
 
 /** Tablets: labelled sidebar + content + camera side panel. */
 @Composable
-private fun ExpandedShell(vm: CamHubViewModel, arabic: Boolean, wide: Boolean) {
+private fun ExpandedShell(vm: CamHubViewModel, arabic: Boolean, wide: Boolean, page: @Composable (PageUse) -> Unit) {
     val tab by vm.tab.collectAsState()
     val selected by vm.selectedDevice.collectAsState()
     val newCameras = vm.foundCameras.collectAsState().value.size
     val snackbar = remember { SnackbarHostState() }
     Messages(vm, snackbar)
 
-    Scaffold(containerColor = Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, snackbarHost = { HomeSnackbarHost(snackbar) }) { padding ->
+    var enlarged by remember { mutableStateOf(false) }
+    if (selected == null) enlarged = false
+    val full = tab == AppTab.CAMERAS && selected != null && enlarged
+    CameraBars(vm, full)
+
+    Scaffold(containerColor = if (full) Color.Black else Color.Transparent, contentColor = MaterialTheme.colorScheme.onBackground, snackbarHost = { HomeSnackbarHost(snackbar) }) { padding ->
         Row(Modifier.padding(padding).fillMaxSize()) {
-            Sidebar(vm, tab, newCameras)
-            Box(Modifier.weight(1f).fillMaxHeight()) { TabContent(vm, tab, arabic, expanded = true) }
+            if (!full) Sidebar(vm, tab, newCameras)
+            if (!full) Box(Modifier.weight(1f).fillMaxHeight()) { TabContent(vm, tab, arabic, expanded = true) }
+            // One place in the tree for both sizes: the stream and a recording go on.
             if (tab == AppTab.CAMERAS && (wide || selected != null)) {
                 GlassPanel(
-                    Modifier.width(if (wide) 360.dp else 340.dp).fillMaxHeight().padding(16.dp),
+                    if (full) Modifier.fillMaxSize() else Modifier.width(if (wide) 360.dp else 340.dp).fillMaxHeight().padding(16.dp),
                     strong = true, contentPadding = 0.dp,
                 ) {
-                    selected?.let { CameraPanel(it, vm, arabic, onClose = { vm.selectDevice(null) }) } ?: EmptyInspector(arabic)
+                    selected?.let {
+                        page(PageUse(it, arabic, { if (enlarged) enlarged = false else vm.selectDevice(null) }, backArrow = full, fullscreen = full, onFullscreen = { enlarged = !enlarged }))
+                    } ?: EmptyInspector(arabic)
                 }
             }
         }
     }
 }
+
+/** Light status bar icons over the black page. */
+@Composable
+private fun CameraBars(vm: CamHubViewModel, open: Boolean) = DisposableEffect(open) { vm.setCameraPageOpen(open); onDispose { vm.setCameraPageOpen(false) } }
 
 @Composable
 private fun EmptyInspector(arabic: Boolean) {

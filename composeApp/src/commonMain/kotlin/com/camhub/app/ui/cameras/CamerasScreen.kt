@@ -69,9 +69,9 @@ import com.camhub.app.ui.camera.rememberCameraFeed
 import com.camhub.app.ui.camera.savePhoto
 import com.camhub.app.ui.camera.toNotice
 import com.camhub.app.ui.components.GlassPanel
-import com.camhub.app.ui.device.CameraPanel
+import com.camhub.app.presentation.CameraFinder
+import com.camhub.app.ui.discovery.ConnectCard
 import com.camhub.app.ui.discovery.NewCamerasCard
-import com.camhub.app.ui.settings.AddCameraFlow
 import com.camhub.app.ui.settings.IntegrationRow
 import com.camhub.app.ui.strings.LocalStrings
 import com.camhub.app.ui.theme.HomeColors
@@ -79,7 +79,6 @@ import com.camhub.app.ui.theme.LocalGlass
 import com.camhub.app.ui.theme.Lucide
 import com.camhub.app.ui.theme.mono
 import com.camhub.app.ui.components.PillButton
-import com.camhub.app.ui.components.PillStyle
 import com.camhub.app.ui.components.SegmentedTabs
 import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Brush
@@ -91,35 +90,17 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
 /**
- * The Cameras tab: live grid, discovery card, media library. Phones show a camera full-page (with back);
- * wide layouts keep the camera in the side inspector (see App.kt) and this screen stays the grid.
+ * The Cameras tab: live grid, "Add camera", media library. An open camera has its own page or side panel (see App.kt).
  */
-@Composable
-fun CamerasScreen(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean) {
-    val selected by vm.selectedDevice.collectAsState()
-    val sel = selected
-    if (!expanded && sel != null) {
-        SystemBackHandler { vm.selectDevice(null) }
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { vm.selectDevice(null) }) { Icon(com.camhub.app.ui.theme.Lucide.ArrowLeft, if (arabic) "رجوع" else "Back") }
-                Text(LocalStrings.current.cameras, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            }
-            CameraPanel(sel, vm, arabic, onClose = null, modifier = Modifier.weight(1f))
-        }
-        return
-    }
-    CamerasHome(vm, arabic, expanded, focusedId = sel?.id)
-}
-
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CamerasHome(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean, focusedId: String?) {
+fun CamerasScreen(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean) {
+    val focusedId = vm.selectedDevice.collectAsState().value?.id
     val cameras by vm.cameras.collectAsState()
     val scanning by vm.cameraScanning.collectAsState()
     var section by remember { mutableIntStateOf(0) }
-    var adding by remember { mutableStateOf(false) }
-    if (adding) AddCameraFlow(vm, arabic) { adding = false }
+    val finder by vm.cameraFinder.state.collectAsState()
+    val finding = scanning || finder is CameraFinder.State.Searching || finder is CameraFinder.State.Joining
 
     val pad = if (expanded) 32.dp else 20.dp
     val columns by vm.cameraColumns.collectAsState()
@@ -137,14 +118,14 @@ private fun CamerasHome(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean,
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PillButton(
-                        if (scanning) (if (arabic) "جارٍ البحث…" else "Scanning…") else if (arabic) "ابحث الآن" else "Scan now",
-                        onClick = vm::scanCamerasNow, enabled = !scanning, icon = if (scanning) Lucide.LoaderCircle else Lucide.Radar, style = PillStyle.Outline,
-                    )
-                    PillButton(if (arabic) "إضافة كاميرا" else "Add camera", onClick = { adding = true }, icon = Lucide.Plus)
-                }
+                PillButton(
+                    if (finding) (if (arabic) "جارٍ البحث…" else "Searching…") else if (arabic) "إضافة كاميرا" else "Add camera",
+                    onClick = vm::connectCamera, enabled = finder !is CameraFinder.State.Searching && finder !is CameraFinder.State.Joining,
+                    icon = if (finding) Lucide.LoaderCircle else Lucide.Plus,
+                )
             }
+            // Not in the list: it has to be seen in Media and scrolled down too.
+            ConnectCard(vm, arabic)
             FlowRow(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically,
@@ -182,6 +163,7 @@ private fun CamerasHome(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean,
 private fun LiveGrid(vm: CamHubViewModel, arabic: Boolean, cameras: List<SmartDevice>, focusedId: String?, pad: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val columns by vm.cameraColumns.collectAsState()
     val found by vm.foundCameras.collectAsState()
+    val discovery by vm.cameraDiscovery.collectAsState()
     // Added cameras without a picture (paused, or not answering yet): list them with what is wrong. A row with an
     // open dialog stays even if its camera answers meanwhile, so nothing typed is lost.
     var dialogOn by remember { mutableStateOf<String?>(null) }
@@ -198,7 +180,8 @@ private fun LiveGrid(vm: CamHubViewModel, arabic: Boolean, cameras: List<SmartDe
         verticalArrangement = Arrangement.spacedBy(16.dp),
         modifier = modifier.fillMaxSize(),
     ) {
-        if (found.isNotEmpty()) item(key = "found", span = { GridItemSpan(maxLineSpan) }) { NewCamerasCard(vm, arabic) }
+        // Otherwise they are added by themselves.
+        if (found.isNotEmpty() && !discovery.autoConnect) item(key = "found", span = { GridItemSpan(maxLineSpan) }) { NewCamerasCard(vm, arabic) }
         if (cameras.isEmpty() && silent.isEmpty()) item(key = "empty", span = { GridItemSpan(maxLineSpan) }) { EmptyCameras(arabic) }
         items(silent, key = { "silent:" + it.config.id }, span = { GridItemSpan(maxLineSpan) }) { st ->
             IntegrationRow(st, arabic, vm, onDialog = { open -> if (open) dialogOn = st.config.id else if (dialogOn == st.config.id) dialogOn = null })
@@ -216,7 +199,7 @@ private fun EmptyCameras(arabic: Boolean) {
             com.camhub.app.ui.components.IconTile(Lucide.Video, HomeColors.Cyan)
             Text(if (arabic) "لا كاميرات بعد" else "No cameras yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(
-                if (arabic) "اضغط «ابحث الآن» أو «إضافة كاميرا» (كاميرا IP أو V720 أو PV)." else "Tap “Scan now” or “Add camera” (IP camera, V720 or PV).",
+                if (arabic) "شغّل الكاميرا واضغط «إضافة كاميرا»: يجدها التطبيق ويتصل بها وحده." else "Switch the camera on and tap “Add camera”: the app finds it and connects by itself.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

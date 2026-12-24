@@ -80,13 +80,14 @@ class CameraDiscoveryTest {
             integrations = listOf(integration(IntegrationKind.CAMERA, "10.0.0.5", 8000), integration(IntegrationKind.CAMERA, "10.0.0.6"), integration(IntegrationKind.PV_NOVATEK, "10.0.0.7")),
             dismissed = emptySet(),
         )
-        // The PV integration on .7 is another camera family, so the plain camera there is still offered.
-        assertEquals(listOf("camera://10.0.0.7", "v720://192.168.169.1").sorted(), out.map { it.id }.sorted())
+        // One address is one camera, whatever way it was added.
+        assertEquals(listOf("v720://192.168.169.1"), out.map { it.id })
         val dismissed = filterFoundCameras(all, emptyList(), setOf("camera://10.0.0.5", "v720://192.168.169.1"))
         assertEquals(listOf("camera://10.0.0.6", "camera://10.0.0.7"), dismissed.map { it.id }.sorted())
-        // A V720 integration does not hide an ONVIF camera on the same host, and vice versa.
-        assertEquals(1, filterFoundCameras(all.filter { it.host == "192.168.169.1" }, listOf(integration(IntegrationKind.CAMERA, "192.168.169.1")), emptySet()).size)
-        assertEquals(0, filterFoundCameras(all.filter { it.host == "192.168.169.1" }, listOf(integration(IntegrationKind.V720, "192.168.169.1")), emptySet()).size)
+        // A dismissed camera does not come back under another name.
+        assertTrue(filterFoundCameras(listOf(hit(FoundCameraKind.DVRIP, "10.0.0.5", 34567)), emptyList(), setOf("camera://10.0.0.5")).isEmpty())
+        // Several ways to one camera: the best one, once.
+        assertEquals(listOf(FoundCameraKind.ONVIF), filterFoundCameras(listOf(hit(FoundCameraKind.DVRIP, "10.0.0.8", 34567), hit(FoundCameraKind.ONVIF, "10.0.0.8", 80)), emptyList(), emptySet()).map { it.kind })
     }
 
     @Test

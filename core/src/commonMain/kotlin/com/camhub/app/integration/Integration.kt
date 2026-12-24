@@ -1,5 +1,7 @@
 package com.camhub.app.integration
 
+import com.camhub.app.integration.camera.LoginRefusedException
+import com.camhub.app.integration.camera.OnvifFault
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.debug.LogChannel
 import com.camhub.app.debug.LogDirection
@@ -13,6 +15,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
@@ -39,6 +43,8 @@ interface Integration {
 fun IntegrationConfig.deviceId(local: String) = "$id:$local"
 
 /** Shared loop for HTTP devices that are polled (IP cameras): backoff, health, quick re-poll after a command. */
+private const val LOGIN_REFUSED = 1_000
+
 abstract class PollingIntegration(
     final override val config: IntegrationConfig,
     protected val logger: DebugLogger,
@@ -60,16 +66,21 @@ abstract class PollingIntegration(
             var failures = 0
             while (isActive) {
                 runCatching { poll() }
+                    // Stopped meanwhile (a timeout inside is only a failure).
+                    .also { ensureActive() }
                     .onSuccess { list ->
                         if (_health.value !is IntegrationHealth.Online) log("${config.name} online · ${list.size} devices")
                         failures = 0; _devices.value = list; _health.value = IntegrationHealth.Online
                     }
                     .onFailure { e ->
                         failures++
-                        _health.value = IntegrationHealth.Failed(e.message ?: e::class.simpleName ?: "error")
+                        val login = e is LoginRefusedException || (e as? OnvifFault)?.notAuthorized == true
+                        _health.value = IntegrationHealth.Failed(e.message ?: e::class.simpleName ?: "error", login)
+                        // Cameras lock the account after a few wrong logins: only seldom until the user enters another password.
+                        if (login) failures = LOGIN_REFUSED
                         _devices.value = _devices.value.map { it.copy(isOnline = false) }
                     }
-                val wait = if (failures == 0) intervalMs else (intervalMs * (1 shl failures.coerceAtMost(4))).coerceAtMost(60_000)
+                val wait = if (failures == 0) intervalMs else if (failures >= LOGIN_REFUSED) 600_000 else (intervalMs * (1 shl failures.coerceAtMost(4))).coerceAtMost(60_000)
                 val seen = wake.value
                 var waited = 0L
                 while (waited < wait && wake.value == seen) { delay(100); waited += 100 }
@@ -80,7 +91,7 @@ abstract class PollingIntegration(
     /** Re-poll right away (after a command) instead of waiting for the next tick. */
     protected fun pollSoon() { wake.value++ }
 
-    override suspend fun stop() { job?.cancel(); job = null; _health.value = IntegrationHealth.Stopped }
+    override suspend fun stop() { job?.cancelAndJoin(); job = null; _health.value = IntegrationHealth.Stopped }
 
     protected fun log(msg: String, payload: String? = null) =
         logger.log(LogChannel.HTTP, LogDirection.INFO, msg, payload)

@@ -112,7 +112,7 @@ private class RtspSession(private val conn: TcpConnection, private val url: Stri
 
     suspend fun describe(): Pair<RtspVideo, String> {
         val r = request("DESCRIBE", url, "Accept: application/sdp")
-        if (r.status == 401) throw CameraHttpException("The camera asks for a password")
+        if (r.status == 401) throw LoginRefusedException("The camera asks for a password")
         if (r.status != 200) throw CameraHttpException("Camera answered RTSP ${r.status}")
         return (parseSdpVideo(r.body) ?: throw CameraHttpException("The camera offers no video")) to
             (r.headers["content-base"] ?: r.headers["content-location"] ?: url)
@@ -131,6 +131,9 @@ private suspend fun <T> withRtsp(url: String, block: suspend (RtspSession) -> T)
 }
 
 internal suspend fun rtspVideo(url: String): RtspVideo = withRtsp(url) { it.describe().first }
+
+/** The camera at [url] gives no video without user name and password. */
+internal suspend fun rtspWantsLogin(url: String): Boolean = runCatchingCancellable { rtspVideo(url) }.exceptionOrNull() is LoginRefusedException
 
 /** When a stream of this address last connected or gave a picture: meanwhile nobody needs to disturb a one-client camera with a health check. */
 internal object RtspJpegActivity {

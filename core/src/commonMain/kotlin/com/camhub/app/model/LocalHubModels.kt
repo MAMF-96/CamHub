@@ -12,6 +12,16 @@ enum class IntegrationKind(val label: String, val labelAr: String, val defaultPo
     PV_NOVATEK("PV camera (LawMate)", "كاميرا PV (لوميت)", 80, "LawMate PV cameras (PV Cam Viewer, e.g. PV-CC10W coffee cup) over their own Wi-Fi", "192.168.1.254"),
     /** Z-IOT CAM app cameras (X5…) on their own `ZIOT…` hotspot: motion-JPEG over RTSP on 192.168.1.1:7070. */
     ZIOT("Z-IoT camera (AP)", "كاميرا Z-IoT (نقطة اتصال)", 7070, "Z-IOT CAM mini cameras over their own Wi-Fi hotspot (experimental)", "192.168.1.1"),
+    /** PPPP / iLnkP2P mini cameras (X5, A9 and hundreds of no-name ones) on the local network, UDP. */
+    PPPP("P2P mini camera", "كاميرا P2P صغيرة", 32108, "X5, A9 and similar mini cameras of the LookCam, YsxLite, FtyCamPro… apps (experimental)"),
+    /** Jieli Wi-Fi chip on its own hotspot: CTP commands on 192.168.80.1:3333, JPEG over UDP. */
+    JIELI("Jieli camera (AP)", "كاميرا Jieli (نقطة اتصال)", 3333, "Toy cameras, drones and endoscopes with a Jieli chip over their own Wi-Fi hotspot (experimental)", "192.168.80.1"),
+    /** Xiongmai cameras and recorders (XMEye, iCSee). */
+    DVRIP("XMEye / iCSee camera", "كاميرا XMEye / iCSee", 34567, "Xiongmai cameras of the XMEye and iCSee apps (DVRIP)"),
+    /** GoPro HERO4 and later on their own Wi-Fi. */
+    GOPRO("GoPro", "كاميرا GoPro", 80, "GoPro HERO5, HERO7, HERO9 and others over their own Wi-Fi", "10.5.5.9"),
+    /** Reolink's own protocol, for cameras with RTSP and ONVIF switched off. */
+    REOLINK("Reolink camera", "كاميرا Reolink", 9000, "Reolink cameras that are always powered (not the battery ones)"),
     GO2RTC("go2rtc server", "خادم go2rtc", 1984, "All cameras of a go2rtc or Frigate server at once"),
 }
 
@@ -64,7 +74,8 @@ sealed interface IntegrationHealth {
     data object Stopped : IntegrationHealth
     data object Connecting : IntegrationHealth
     data object Online : IntegrationHealth
-    data class Failed(val message: String) : IntegrationHealth
+    /** [wrongLogin]: it answers, but wants another user name or password. */
+    data class Failed(val message: String, val wrongLogin: Boolean = false) : IntegrationHealth
 }
 
 data class IntegrationStatus(

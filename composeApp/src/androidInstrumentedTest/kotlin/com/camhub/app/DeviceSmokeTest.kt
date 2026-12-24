@@ -13,6 +13,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
+import com.camhub.app.model.IntegrationKind
 import java.io.File
 import java.util.regex.Pattern
 import kotlin.test.Test
@@ -20,8 +21,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Uses the installed app like a person: adds the simulated cameras, watches them, takes a photo, records, switches to
- * Arabic, relaunches. Needs an emulator and `tools/camera-sim/fake_cameras.py` on its host (10.0.2.2 from the emulator).
+ * Uses the installed app like a person: sees a camera connect by itself, adds the other simulated ones by hand, watches
+ * them, takes photos, records, switches to Arabic, relaunches. Needs an emulator and `tools/camera-sim/fake_cameras.py` on its host (10.0.2.2 from the emulator).
  */
 class DeviceSmokeTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -72,8 +73,9 @@ class DeviceSmokeTest {
 
     /** Fields in the dialog, top to bottom: name, host, port, then what the camera kind needs. */
     private fun addCamera(kind: String, name: String, vararg more: Pair<Int, String>, check: () -> Unit = {}) {
-        tap { text("Add camera") }
-        tap { text(kind) }
+        tab("Settings")
+        tap { scrollTo(By.text("Add by hand"), "Add by hand") }
+        tap { scrollTo(By.text(kind), kind) }
         text("Save & connect")
         fun field(i: Int) = device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000)[i]
         field(0).text = name
@@ -83,6 +85,61 @@ class DeviceSmokeTest {
         check()
         tap { text("Save & connect") }
         assertTrue(device.wait(Until.gone(By.text("Save & connect")), 10_000), "dialog closes")
+        tab("Cameras")
+    }
+
+    /** The bar at the bottom: the name can be a heading too. */
+    private fun tab(name: String) = tap { text(name); device.findObjects(By.text(name)).maxBy { it.visibleBounds.bottom } }
+
+    private fun desc(s: String, timeoutMs: Long = 20_000) = find(By.desc(s), s, timeoutMs)
+
+    /** An entry of the camera page's strip, which scrolls sideways. */
+    private fun option(name: String) {
+        desc("Photo")
+        for (d in listOf(Direction.RIGHT, Direction.LEFT)) repeat(8) {
+            device.findObject(By.text(name))?.let { tap { text(name) }; return }
+            try { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.bottom }?.scroll(d, 0.6f) } catch (_: StaleObjectException) { }
+        }
+        text(name, 1_000)
+    }
+
+    private fun closePanel() = tap { desc("Close") }
+    private fun back() = tap { desc("Back") }
+
+    /** Only works with a real picture on the screen: "no picture yet" fails the photo. */
+    private fun photo(name: String) {
+        val end = SystemClock.uptimeMillis() + 40_000
+        do { tap { desc("Photo") } } while (device.wait(Until.hasObject(By.textStartsWith("Photo saved")), 2_000) != true && SystemClock.uptimeMillis() < end)
+        startsWith("Photo saved", 2_000)
+        screenshot(name)
+    }
+
+    private fun record(name: String) {
+        tap { desc("Record") }
+        desc("Stop recording")
+        Thread.sleep(3_000)
+        tap { desc("Stop recording") }
+        startsWith("Video saved")
+        screenshot(name)
+    }
+
+    /** Nothing entered, nothing asked: the first start finds a simulated camera and connects; "Add camera" brings it back. */
+    private fun connectsByItself() {
+        text("1 online of 1", 120_000)
+        screenshot("connected_by_itself")
+        remove()
+        tap { text("Add camera") }
+        text("1 online of 1", 120_000)
+        screenshot("add_camera")
+        remove()
+    }
+
+    private fun remove() {
+        tab("Settings")
+        tap { scrollTo(By.descStartsWith("Remove "), "Remove") }
+        tap { text("Remove") }
+        tab("Cameras")
+        text("No cameras yet")
     }
 
     private fun scrollTo(sel: BySelector, what: String): UiObject2 {
@@ -98,8 +155,11 @@ class DeviceSmokeTest {
     /** Pan/tilt; motion alert and time-lapse with the app off the screen. */
     private fun watchesInTheBackground() {
         tap { text("Porch") }
+        option("Move")
         tap { scrollTo(By.text("Door"), "saved position") }
         screenshot("pan_tilt")
+        closePanel()
+        option("Automatic")
         tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         tap { scrollTo(By.text("Time-lapse"), "Time-lapse") }
         tap { scrollTo(By.text("5 s"), "5 s") }
@@ -115,6 +175,7 @@ class DeviceSmokeTest {
         device.pressBack()
         launch()
         tap { text("Porch", 40_000) }
+        option("Automatic")
         tap { scrollTo(By.text("Save now"), "Save now") }
         startsWith("Time-lapse saved")
         screenshot("timelapse_saved")
@@ -124,102 +185,92 @@ class DeviceSmokeTest {
         tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         Thread.sleep(3_000)
         assertTrue("WatchService" !in shell("dumpsys activity services ${context.packageName}"), "nothing left to watch: the service ends")
-        tap { find(By.desc("Back"), "Back") }
+        back()
     }
 
     @Test
     fun camerasOnARealAndroid() {
         launch()
-        text("No cameras yet", 60_000)
+        text("Add camera", 60_000)
         screenshot("first_launch")
+        connectsByItself()
 
         addCamera("IP camera", "Porch", 2 to "8084", 3 to "admin", 4 to "cam123")
         text("MJPEG", 40_000)
         screenshot("ip_online")
         tap { text("Porch") }
-        text("Fullscreen")
-        tap { startsWith("Photo") }
-        startsWith("Photo saved")
-        screenshot("ip_camera")
-        tap { text("Record") }
-        startsWith("Stop ")
-        Thread.sleep(3_000)
-        tap { startsWith("Stop ") }
-        startsWith("Video saved")
-        screenshot("ip_recorded")
-        tap { text("Night boost") }
-        text("Boost off")
+        photo("ip_camera")
+        record("ip_recorded")
+        option("Night boost")
         screenshot("night_boost")
-        tap { find(By.desc("Back"), "Back") }
+        back()
         watchesInTheBackground()
 
         addCamera("IP camera", "Phone", 2 to "8092")
-        text("Phone", 40_000)
         text("2 online of 2", 40_000)
         tap { text("Phone") }
-        tap { scrollTo(By.text("Torch"), "Torch") }
+        option("Torch")
         Thread.sleep(1_500)
         screenshot("phone_controls")
-        tap { find(By.desc("Back"), "Back") }
+        back()
 
         addCamera("V720 camera (AP)", "Pocket") { text("Join camera Wi-Fi") }
         text("V720", 40_000)
         tap { text("Pocket") }
-        text("Fullscreen")
+        desc("Camera battery 88%")
         screenshot("v720_camera")
+        option("Night")
         tap { text("Night IR") }
         tap { text("Day (color)") }
-        scrollTo(By.text("Rotate"), "Rotate")
+        screenshot("v720_night")
+        closePanel()
+        option("Image")
+        scrollTo(By.text("Flip image"), "Flip image")
+        screenshot("v720_image")
+        tap { desc("Camera settings") }
         tap { text("Turn off") }
         text("Power off")
         screenshot("v720_turn_off")
         tap { text("Cancel") }
-        scrollTo(By.text("Flip image"), "Flip image")
-        Thread.sleep(1_500)
-        screenshot("v720_controls")
-        tap { find(By.desc("Back"), "Back") }
+        back()
 
         addCamera("PV camera (LawMate)", "Cup", 2 to "8085")
         text("RTSP", 40_000)
         tap { text("Cup") }
-        scrollTo(By.text("Record to SD"), "Record to SD")
+        option("Camera")
         screenshot("pv_controls")
-        tap { find(By.desc("Back"), "Back") }
+        back()
 
         addCamera("Z-IoT camera (AP)", "Mini") { text("Join camera Wi-Fi") }
-        tap { text("Mini", 40_000) }
-        text("Fullscreen")
-        tap { startsWith("Photo") }
-        startsWith("Photo saved")
-        screenshot("ziot_camera")
-        tap { text("Listen") }
-        repeat(2) { tap { text("Rotate") } }
-        tap { text("Record") }
-        startsWith("Stop ")
-        Thread.sleep(3_000)
-        tap { startsWith("Stop ") }
-        startsWith("Video saved")
-        screenshot("ziot_turned_with_sound")
+        tap { scrollTo(By.text("Mini"), "Mini") }
+        photo("ziot_camera")
+        option("Listen")
+        repeat(2) { option("Rotate") }
+        record("ziot_turned_with_sound")
         // Off in the app, and on again with the switch.
+        tap { desc("Camera settings") }
         tap { text("Turn off") }
         text("Stop in app")
         screenshot("turn_off")
         tap { text("Stop in app") }
         text("Add camera")
         tap { scrollTo(By.desc("Mini enabled").checked(false), "switch of the paused camera") }
-        tap { text("Mini", 40_000) }
-        text("Listen")
-        tap { find(By.desc("Back"), "Back") }
+        repeat(2) { scroll(Direction.UP, 0.8f) }
+        tap { scrollTo(By.text("Mini"), "Mini") }
+        desc("Photo")
+        back()
+
+        h264Cameras()
 
         tap { text("Media") }
         Thread.sleep(2_000)
         screenshot("media")
 
-        tap { text("Settings") }
+        tab("Settings")
         scrollTo(By.text("Date and time stamp"), "stamp setting")
         screenshot("recording_settings")
         tap { scrollTo(By.text("العربية"), "Arabic") }
-        tap { text("الكاميرات") }
+        tab("الكاميرات")
         screenshot("arabic")
 
         // Saved cameras and the language survive a new start of the activity.
@@ -227,5 +278,37 @@ class DeviceSmokeTest {
         text("الكاميرات", 40_000)
         text("Porch", 40_000)
         screenshot("relaunched")
+    }
+
+    /** Their video goes through Android's own decoder, which only a real system has. */
+    private fun h264Cameras() {
+        // Without the password it asks for just that.
+        addCamera(IntegrationKind.DVRIP.label, "Shop")
+        repeat(3) { scroll(Direction.UP, 0.8f) }
+        tap { scrollTo(By.text("Enter password"), "Enter password") }
+        text("Connect")
+        device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000).last().text = "cam123"
+        screenshot("password_only")
+        tap { text("Connect") }
+        device.wait(Until.gone(By.text("Connect")), 10_000)
+        openLast("Shop")
+        photo("xmeye")
+        back()
+        addCamera(IntegrationKind.REOLINK.label, "Gate", 3 to "admin", 4 to "cam123")
+        openLast("Gate")
+        photo("reolink")
+        back()
+        addCamera(IntegrationKind.GOPRO.label, "Helmet", 2 to "8093")
+        openLast("Helmet")
+        desc("Camera battery 81%")
+        photo("gopro")
+        record("gopro_recorded")
+        back()
+    }
+
+    private fun openLast(name: String) {
+        Thread.sleep(3_000)
+        repeat(3) { scroll(Direction.UP, 0.8f) }
+        tap { scrollTo(By.text(name), name) }
     }
 }

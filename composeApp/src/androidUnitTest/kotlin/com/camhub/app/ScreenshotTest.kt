@@ -7,10 +7,12 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipeUp
@@ -69,32 +71,30 @@ class ScreenshotTest {
                     setContent { App(container) }
                     settle(1_500)
                     shot(out, "${name}_cameras")
-                    onAllNodesWithText(t("Add camera", "إضافة كاميرا")).onFirst().performClick()
-                    settle(); shot(out, "${name}_add_kinds")
-                    onAllNodesWithText(t("V720 camera (AP)", IntegrationKind.V720.labelAr)).onLast().performClick()
-                    settle(); shot(out, "${name}_add_v720")
-                    onAllNodesWithText(t("Cancel", "إلغاء")).onLast().performClick()
-                    settle()
-                    onAllNodesWithText(t("Add camera", "إضافة كاميرا")).onFirst().performClick()
-                    settle()
-                    onAllNodesWithText(t(IntegrationKind.CAMERA.label, IntegrationKind.CAMERA.labelAr)).onLast().performClick()
-                    settle(); shot(out, "${name}_add_ip")
-                    onAllNodesWithText(t("Cancel", "إلغاء")).onLast().performClick()
-                    settle()
                     if (cameras) {
                         onAllNodesWithText(t("Front door", "الباب الأمامي")).onFirst().performClick()
                         settle(1_500); shot(out, "${name}_camera")
+                        onAllNodesWithText(t("Automatic", "تلقائي")).onFirst().performClick()
+                        settle(); shot(out, "${name}_camera_option")
                         repeat(2) { onAllNodesWithText(t("Rotate", "تدوير")).onFirst().performClick() }
                         settle(); shot(out, "${name}_camera_turned")
+                        onAllNodesWithContentDescription(t("Camera settings", "إعدادات الكاميرا")).onFirst().performClick()
+                        settle(); shot(out, "${name}_camera_settings")
                         onAllNodesWithText(t("Turn off", "إيقاف الكاميرا")).onFirst().performClick()
                         settle(); shot(out, "${name}_turn_off")
                         onAllNodesWithText(t("Cancel", "إلغاء")).onLast().performClick()
+                        settle()
+                        onAllNodesWithContentDescription(if (w > 900) t("Close", "إغلاق") else t("Back", "رجوع")).onFirst().performClick()
                         settle()
                     }
                     onAllNodesWithText(t("Settings", "الإعدادات")).onFirst().performClick()
                     settle(); shot(out, "${name}_settings")
                     onAllNodes(hasScrollAction()).onFirst().performTouchInput { swipeUp() }
                     settle(); shot(out, "${name}_settings_end")
+                    onAllNodesWithText(t("Add by hand", "إضافة يدوية")).onFirst().performScrollTo().performClick()
+                    settle(); shot(out, "${name}_add_kinds")
+                    onAllNodesWithText(t(IntegrationKind.DVRIP.label, IntegrationKind.DVRIP.labelAr)).onLast().performClick()
+                    settle(); shot(out, "${name}_add_by_hand")
                 }
             } finally { container.appScope.cancel() }
         }

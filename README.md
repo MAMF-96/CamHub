@@ -11,14 +11,20 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | go2rtc / Frigate server | all its cameras at once |
 | V720 / A9 mini cameras (Naxclow) | join the camera's own `Nax_…` hotspot |
 | Z-IoT mini cameras (Z-IOT CAM app, X5…) | join the camera's own `ZIOT…` hotspot |
+| PPPP mini cameras (X5, A9 of LookCam, YsxLite, FtyCamPro…) | the camera's hotspot or home Wi-Fi |
+| Jieli-chip toys (drones, ear scopes) | the camera's own hotspot |
+| XMEye / iCSee (Xiongmai) cameras | home Wi-Fi, port 34567 |
+| Reolink, mains powered | home Wi-Fi, port 9000 |
+| GoPro HERO5, HERO7, HERO9 and others | the GoPro's own Wi-Fi |
 | LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
 
-- Live grid, full camera page with zoom, photos, video recording, media library
+- Connects by itself: new cameras on the Wi-Fi are added without a form, "Add camera" also joins a camera's hotspot (Android 10+). It asks only for a password, if the camera has one. Adding by hand is in Settings
+- Live grid, media library, and a camera page like a phone's camera app: shutter, video button, last photo, camera battery, and in place of the modes what this camera can do
 - Automatic, per camera: motion alert with a clip (from 3 s before), timed recording in 10-minute parts, time-lapse. On Android with the screen off too
 - Date and time stamp on photos and videos, old automatic recordings deleted by age or space, night boost for dark pictures
 - ONVIF: pan, tilt, zoom and saved positions. V720: join its hotspot from the app (Android 10+)
 - V720: IR light, flip, SD card browse/download, listen, talk-back. PV: record, photos, files, settings, events
-- Finds new cameras on the network and can notify you, while the app is open
+- Can notify you about new cameras, while the app is open
 
 What works on which platform, and known limits: [docs/cameras.md](docs/cameras.md).
 
@@ -37,7 +43,7 @@ what came after 1.2.0 is made and tested for Android only.
 ## Test
 
 ```bash
-python3 tools/camera-sim/fake_cameras.py &   # simulated IP, V720, PV, Z-IoT, ESP32, IP Webcam and go2rtc cameras on localhost
+python3 tools/camera-sim/fake_cameras.py &   # simulated cameras of every kind on localhost
 CAMERA_SIM_LIVE=1 ./gradlew :core:testDebugUnitTest :composeApp:testDebugUnitTest
 ./gradlew :composeApp:connectedDebugAndroidTest   # uses the app on a running emulator, with the same simulator
 ```
@@ -56,4 +62,4 @@ Camera passwords are stored unencrypted in the app's private settings.
 
 Fonts under SIL OFL and Lucide icons under ISC: licence texts in
 `composeApp/src/commonMain/composeResources/files/licenses/`. The V720 protocol work builds on
-[intx82/a9-v720](https://github.com/intx82/a9-v720).
+[intx82/a9-v720](https://github.com/intx82/a9-v720). The other protocols: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

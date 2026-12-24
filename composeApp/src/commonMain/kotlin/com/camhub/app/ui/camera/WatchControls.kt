@@ -43,7 +43,6 @@ fun WatchControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onNotice
     val hint = MaterialTheme.colorScheme.onSurfaceVariant
     fun set(f: (CameraWatch) -> CameraWatch) = vm.updateWatch(d.id, f)
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(if (arabic) "المراقبة التلقائية" else "Automatic", style = MaterialTheme.typography.labelMedium, color = hint)
         if (d.isOnline && d.watchMode() == null && !w.active) {
             Text(
                 if (arabic) "غير متاحة لهذه الكاميرا: تعطي فيديو RTSP فقط بلا لقطات." else "Not available for this camera: it only gives RTSP video, no snapshots.",

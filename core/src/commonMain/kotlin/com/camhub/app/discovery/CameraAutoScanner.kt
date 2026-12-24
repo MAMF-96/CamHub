@@ -64,6 +64,9 @@ class CameraAutoScanner(
 
     val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
 
+    /** Addresses that answered as a camera on the last scan, added ones included. */
+    val seenHosts: Set<String> get() = raw.value.mapTo(mutableSetOf()) { it.host }
+
     /** Epoch millis of the last finished scan, or null if none yet this run. */
     val lastScan: StateFlow<Long?> = _lastScan.asStateFlow()
 
@@ -121,16 +124,17 @@ class CameraAutoScanner(
         if (fresh.isEmpty()) return
         store.update { it.copy(notified = it.notified + fresh.map { c -> c.id }) }
         if (s.notifications) {
-            val (title, body) = notificationText(fresh, arabic())
+            val (title, body) = notificationText(fresh, arabic(), s.autoConnect)
             notifier.notify(title, body)
         }
     }
 
     companion object {
-        fun notificationText(fresh: List<FoundCamera>, arabic: Boolean): Pair<String, String> {
+        fun notificationText(fresh: List<FoundCamera>, arabic: Boolean, added: Boolean = false): Pair<String, String> {
             val names = fresh.take(3).joinToString(", ") { it.label.ifBlank { it.host } }
             val more = if (fresh.size > 3) (if (arabic) " +${fresh.size - 3}" else " +${fresh.size - 3} more") else ""
-            return if (arabic) "تم العثور على كاميرات جديدة" to "$names$more على شبكة Wi-Fi — افتح CamHub لإضافتها"
+            return if (added) (if (arabic) "أُضيفت كاميرا جديدة" to "$names$more على شبكة Wi-Fi — افتح CamHub لمشاهدتها" else (if (fresh.size == 1) "New camera added" else "New cameras added") to "$names$more on your Wi-Fi — open CamHub to watch")
+            else if (arabic) "تم العثور على كاميرات جديدة" to "$names$more على شبكة Wi-Fi — افتح CamHub لإضافتها"
             else (if (fresh.size == 1) "New camera found" else "New cameras found") to "$names$more on your Wi-Fi — open CamHub to add"
         }
     }

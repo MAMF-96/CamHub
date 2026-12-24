@@ -63,7 +63,6 @@ import com.camhub.app.model.CameraAction
 import com.camhub.app.model.DeviceCommand
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.presentation.CamHubViewModel
-import com.camhub.app.ui.components.GlassPanel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -86,18 +85,21 @@ private val NO_LIVE = MutableStateFlow(V720LiveMode.AUDIO_VIDEO)
 private val NO_ACCEL = MutableStateFlow<com.camhub.app.integration.camera.v720.V720Accel?>(null)
 private val NO_SD = MutableStateFlow(V720SdState())
 
-/**
- * Everything the Naxclow V720 can do in AP mode, grouped: Live, Talk, Image, Detection, Recording/SD, Network, System,
- * and an expandable Experimental block for cloud-only / unverified codes (sent through the `502` wrapper).
- */
+/** What a Naxclow V720 can do in AP mode, one group per entry of the camera page's strip. */
+enum class V720Part(val label: String, val labelAr: String) {
+    TALK("Talk", "تحدّث"), MOVE("Move", "تحريك"), IMAGE("Image", "الصورة"), DETECTION("Motion", "الحركة"), CARD("SD card", "بطاقة SD"),
+    LIVE("Live", "البث"), NETWORK("Network", "الشبكة"), SYSTEM("System", "النظام"),
+    /** Cloud-only / unverified codes, sent through the `502` wrapper. */
+    MORE("Experimental", "تجريبي"),
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: TalkController, onNotice: (CaptureNotice) -> Unit) {
+fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: TalkController, part: V720Part, onNotice: (CaptureNotice) -> Unit) {
     var confirm by remember(d.id) { mutableStateOf<Confirm?>(null) }
     var sdOpen by remember(d.id) { mutableStateOf(false) }
     var wifiOpen by remember(d.id) { mutableStateOf(false) }
     var apPwdOpen by remember(d.id) { mutableStateOf(false) }
-    var expOpen by remember(d.id) { mutableStateOf(false) }
     val stream by remember(d.id) { V720Streams.observe(d.id) }.collectAsState(V720Streams.get(d.id))
     val info by (stream?.info ?: NO_INFO).collectAsState()
     val live by (stream?.liveMode ?: NO_LIVE).collectAsState()
@@ -138,193 +140,186 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
         )
     }
 
-    GlassPanel(Modifier.fillMaxWidth()) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row {
-                Text(if (arabic) "كاميرا V720" else "V720 camera", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
-                Text(if (arabic) "تجريبي" else "Experimental", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // ---------------------------------------------------------------- Live
+        if (part == V720Part.LIVE) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip(if (arabic) "صوت + فيديو" else "Audio + video", live == V720LiveMode.AUDIO_VIDEO, ready) { run { it.setLiveMode(V720LiveMode.AUDIO_VIDEO) } }
+                Chip(if (arabic) "فيديو فقط" else "Video only", live == V720LiveMode.VIDEO_ONLY, ready) { run { it.setLiveMode(V720LiveMode.VIDEO_ONLY) } }
+                Chip(if (arabic) "صوت فقط" else "Audio only", live == V720LiveMode.AUDIO_ONLY, ready) { run { it.setLiveMode(V720LiveMode.AUDIO_ONLY) } }
             }
-
-            // ---------------------------------------------------------------- Live
-            Group(if (arabic) "البث المباشر" else "Live") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Chip(if (arabic) "صوت + فيديو" else "Audio + video", live == V720LiveMode.AUDIO_VIDEO, ready) { run { it.setLiveMode(V720LiveMode.AUDIO_VIDEO) } }
-                    Chip(if (arabic) "فيديو فقط" else "Video only", live == V720LiveMode.VIDEO_ONLY, ready) { run { it.setLiveMode(V720LiveMode.VIDEO_ONLY) } }
-                    Chip(if (arabic) "صوت فقط" else "Audio only", live == V720LiveMode.AUDIO_ONLY, ready) { run { it.setLiveMode(V720LiveMode.AUDIO_ONLY) } }
-                }
-                if (info.hasPtz) {
-                    Text(if (arabic) "التحريك (PTZ) — اضغط مطولاً" else "Pan / tilt — hold to move", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    PtzPad(
-                        arabic, ready,
-                        onPress = { dir ->
-                            stream?.let { st ->
-                                ptzHeld = st
-                                ptzSend(st, dir) { e -> onNotice(CaptureNotice(e.message ?: "Error", isError = true)) }
-                            }
-                        },
-                        onRelease = { ptzHeld?.let { ptzHeld = null; ptzSend(it, V720Commands.PTZ_STOP) } },
-                    )
-                }
-                if (info.isDual) {
-                    val cam = info.int("camId")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(if (arabic) "العدسة:" else "Lens:", style = MaterialTheme.typography.bodySmall)
-                        for (id in 0..1) Chip((if (arabic) "عدسة " else "Lens ") + (id + 1), cam == id, ready) { cmd(V720Commands.selectCamera(id)) }
-                    }
+            if (info.isDual) {
+                val cam = info.int("camId")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(if (arabic) "العدسة:" else "Lens:", style = MaterialTheme.typography.bodySmall)
+                    for (id in 0..1) Chip((if (arabic) "عدسة " else "Lens ") + (id + 1), cam == id, ready) { cmd(V720Commands.selectCamera(id)) }
                 }
             }
+        }
 
-            // ---------------------------------------------------------------- Talk
-            Group(if (arabic) "التحدث" else "Talk") {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    HoldToTalkButton(talk, arabic, enabled = ready && micCaptureSupported)
-                    Text(
-                        talk.issueText(arabic)
-                            ?: if (!micCaptureSupported) (if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet")
-                            else if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (talk.issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (v720MayLackSpeaker(d.v720CameraId())) Text(
-                    if (arabic) "قد لا تحتوي كاميرتك (المعرّف يبدأ بـ 22) على مكبّر صوت — التطبيق الرسمي يعطّل التحدث لها."
-                    else "Your camera (ID prefix 22) may not have a speaker — official app disables talk for it.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        if (part == V720Part.MOVE) {
+            if (info.hasPtz) {
+                Text(if (arabic) "التحريك (PTZ) — اضغط مطولاً" else "Pan / tilt — hold to move", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                PtzPad(
+                    arabic, ready,
+                    onPress = { dir ->
+                        stream?.let { st ->
+                            ptzHeld = st
+                            ptzSend(st, dir) { e -> onNotice(CaptureNotice(e.message ?: "Error", isError = true)) }
+                        }
+                    },
+                    onRelease = { ptzHeld?.let { ptzHeld = null; ptzSend(it, V720Commands.PTZ_STOP) } },
                 )
-                var vol by remember(d.id) { mutableFloatStateOf(info.int("setSpkVol")?.toFloat() ?: 50f) }
-                Text((if (arabic) "مستوى مكبّر الكاميرا (تجريبي): " else "Camera speaker volume (experimental): ") + vol.toInt(), style = MaterialTheme.typography.labelMedium)
-                com.camhub.app.ui.components.HomeSlider(vol, { vol = it }, valueRange = 0f..100f, enabled = ready, onValueChangeFinished = { cmd(V720Commands.speakerVolume(vol.toInt())) })
             }
+        }
 
-            // ---------------------------------------------------------------- Image
-            Group(if (arabic) "الصورة" else "Image") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Chip(if (arabic) "قلب الصورة" else "Flip image", d.imageFlipped == true, ready) { vm.send(DeviceCommand(d.id, cameraAction = if (d.imageFlipped == true) CameraAction.FLIP_OFF else CameraAction.FLIP_ON)) }
-                    Chip(if (arabic) "ضوء الحالة" else "Status LED", info.flag("instLed") == true, ready) { cmd(V720Commands.statusLed(info.flag("instLed") != true)) }
-                    Chip(if (arabic) "ضوء إضاءة" else "Fill light", info.flag("ledEI") == true, ready) { cmd(V720Commands.fillLight(info.flag("ledEI") != true)) }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (arabic) "الجودة:" else "Quality:", style = MaterialTheme.typography.bodySmall)
-                    Chip(if (arabic) "عادية" else "Standard", info.int("speedGrade") == 1, ready) { cmd(V720Commands.quality(1)) }
-                    Chip("HD", info.int("speedGrade") == 2, ready) { cmd(V720Commands.quality(2)) }
-                }
-            }
-
-            // ---------------------------------------------------------------- Detection
-            Group(if (arabic) "الكشف" else "Detection") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip(if (arabic) "كشف الحركة" else "Motion detection", info.flag("moveAlert") == true, ready) { cmd(V720Commands.motionDetection(info.flag("moveAlert") != true)) }
-                    Text(if (arabic) "الحساسية:" else "Sensitivity:", style = MaterialTheme.typography.bodySmall)
-                    for (g in 1..3) Chip(g.toString(), info.int("moveGrade") == g, ready && info.flag("moveAlert") == true) { cmd(V720Commands.motionSensitivity(g)) }
-                }
-            }
-
-            // ---------------------------------------------------------------- Recording / SD
-            Group(if (arabic) "التسجيل وبطاقة SD" else "Recording / SD") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = ready && !sd.busy, onClick = { sdOpen = true }) {
-                        Icon(Icons.Rounded.SdCard, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (arabic) "بطاقة SD" else "SD card")
-                    }
-                    Chip(if (arabic) "التسجيل على بطاقة الكاميرا" else "Record on camera SD", sd.recording == true, ready && sd.present != false) {
-                        run { st -> st.setSdRecording(sd.recording != true) }
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (arabic) "وضع التسجيل:" else "Record mode:", style = MaterialTheme.typography.bodySmall)
-                    Chip(if (arabic) "طوال اليوم" else "Full day", info.int("sdMoveMode") == 0, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(0)) }
-                    Chip(if (arabic) "عند الحركة" else "On motion", info.int("sdMoveMode") == 1, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(1)) }
-                    Chip(if (arabic) "وضع 4" else "Mode 4", info.int("sdMoveMode") == 4, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(4)) }
-                    TextButton(enabled = ready && sd.present == true, onClick = {
-                        confirm = Confirm(
-                            if (arabic) "تهيئة بطاقة SD؟" else "Format the SD card?",
-                            if (arabic) "سيتم حذف جميع التسجيلات على بطاقة الكاميرا نهائياً." else "This permanently erases every recording on the camera's SD card.",
-                            if (arabic) "تهيئة" else "Format",
-                        ) { cmd(V720Commands.sdFormat()) }
-                    }) { Text(if (arabic) "تهيئة البطاقة" else "Format SD") }
-                }
-            }
-
-            // ---------------------------------------------------------------- Network
-            Group(if (arabic) "الشبكة" else "Network") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(enabled = ready, onClick = { wifiOpen = true }) {
-                        Icon(Icons.Rounded.Wifi, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (arabic) "الاتصال بواي فاي المنزل" else "Join home Wi-Fi")
-                    }
-                    TextButton(enabled = ready, onClick = { apPwdOpen = true }) { Text(if (arabic) "كلمة مرور النقطة" else "Hotspot password") }
-                    TextButton(enabled = ready, onClick = {
-                        confirm = Confirm(
-                            if (arabic) "التبديل إلى وضع AP؟" else "Switch to AP mode?",
-                            if (arabic) "ستعود الكاميرا إلى نقطة الاتصال الخاصة بها وتترك شبكة الراوتر." else "The camera goes back to its own hotspot and leaves your router's network.",
-                            if (arabic) "تبديل" else "Switch",
-                        ) { cmd(V720Commands.switchToAp()) }
-                    }) { Text(if (arabic) "وضع AP" else "AP mode") }
-                }
-            }
-
-            // ---------------------------------------------------------------- System
-            Group(if (arabic) "النظام" else "System") {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(enabled = ready, onClick = { cmd(V720Commands.battery()) }) {
-                        Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(if (arabic) "تحديث البطارية" else "Battery")
-                    }
-                    TextButton(enabled = ready, onClick = {
-                        confirm = Confirm(
-                            if (arabic) "إعادة تشغيل الكاميرا؟" else "Reboot camera?", "", if (arabic) "إعادة تشغيل" else "Reboot",
-                        ) { vm.send(DeviceCommand(d.id, cameraAction = CameraAction.REBOOT)) }
-                    }) { Text(if (arabic) "إعادة تشغيل" else "Reboot") }
-                    TextButton(enabled = ready, onClick = {
-                        confirm = Confirm(
-                            if (arabic) "إيقاف تشغيل الكاميرا؟" else "Power off the camera?",
-                            if (arabic) "ستنطفئ الكاميرا ولن تتصل حتى تشغّلها يدوياً." else "The camera shuts down and stays offline until you switch it on by hand.",
-                            if (arabic) "إيقاف" else "Power off",
-                        ) { cmd(V720Commands.powerOff()) }
-                    }) { Text(if (arabic) "إيقاف التشغيل" else "Power off", color = MaterialTheme.colorScheme.error) }
-                }
-                listOfNotNull(
-                    d.v720CameraId()?.let { (if (arabic) "معرّف الكاميرا: " else "Camera ID: ") + it },
-                    d.model?.let { (if (arabic) "الطراز: " else "Model: ") + it },
-                    (if (arabic) "البرنامج الثابت: " else "Firmware: ") + (d.firmwareVersion ?: if (arabic) "غير معروف" else "unknown"),
-                    d.batteryPercent?.let { (if (arabic) "البطارية: " else "Battery: ") + "$it%" },
-                    (if (arabic) "بطاقة SD: " else "SD card: ") + when (sd.present) {
-                        true -> if (arabic) "موجودة" else "inserted"
-                        false -> if (arabic) "غير موجودة" else "not detected"
-                        null -> if (arabic) "غير معروف" else "unknown"
-                    } + if (sd.busy) (if (arabic) " · قيد الاستخدام (البث متوقف)" else " · in use (live view paused)") else "",
-                    accel?.let { "G-sensor: x=${it.x} y=${it.y} z=${it.z}" },
-                    if (pcmPlaybackSupported) (if (arabic) "الصوت: ميكروفون الكاميرا (G.711، 8 كيلوهرتز)" else "Audio: camera microphone (G.711, 8 kHz)")
-                    else (if (arabic) "الاستماع غير مدعوم على هذه المنصة بعد" else "Listening isn't supported on this platform yet"),
-                    if (arabic) "«التسجيل على بطاقة الكاميرا» يرسل الأمر 209 (sdCardReco) — لم يُختبر في وضع AP." else "\"Record on camera SD\" sends command 209 (sdCardReco) — untested in AP mode.",
-                ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-
-            // ---------------------------------------------------------------- Experimental
-            TextButton(onClick = { expOpen = !expOpen }) {
-                Text((if (expOpen) "▾ " else "▸ ") + (if (arabic) "تجريبي (قد يحتاج السحابة)" else "Experimental (may need cloud)"))
-            }
-            if (expOpen) Group(if (arabic) "أوامر سحابية / غير مؤكدة" else "Cloud-only / unverified commands") {
+        // ---------------------------------------------------------------- Talk
+        if (part == V720Part.TALK) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                HoldToTalkButton(talk, arabic, enabled = ready && micCaptureSupported)
                 Text(
-                    if (arabic) "هذه الأوامر موثّقة لوضع السحابة (MQTT) وتُرسل هنا داخل غلاف 502؛ قد تتجاهلها الكاميرا في وضع AP."
-                    else "These codes are documented for cloud (MQTT) mode and are sent here inside the 502 wrapper; the camera may ignore them in AP mode.",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    talk.issueText(arabic)
+                        ?: if (!micCaptureSupported) (if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet")
+                        else if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (talk.issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Chip("PIR (213)", info.flag("pirAlert") == true, ready) { cmd(V720Commands.pirAlert(info.flag("pirAlert") != true)) }
-                    Chip(if (arabic) "عكس الصورة (256)" else "Image inverted (256)", info.flag("camInvertedDev") == true, ready) { cmd(V720Commands.imageInverted(info.flag("camInvertedDev") != true)) }
-                    Chip(if (arabic) "إضاءة IR (243)" else "IR lighting (243)", info.int("irLighting").let { it != null && it != 0 }, ready) { cmd(V720Commands.irLighting(if (info.int("irLighting").let { it != null && it != 0 }) 0 else 1)) }
-                    Chip("OSD (244)", info.flag("humanOsd") == true, ready) { cmd(V720Commands.humanOsd(info.flag("humanOsd") != true)) }
-                    Chip(if (arabic) "تتبع (248)" else "Tracker (248)", info.flag("tracker") == true, ready) { cmd(V720Commands.tracker(info.flag("tracker") != true)) }
+            }
+            if (v720MayLackSpeaker(d.v720CameraId())) Text(
+                if (arabic) "قد لا تحتوي كاميرتك (المعرّف يبدأ بـ 22) على مكبّر صوت — التطبيق الرسمي يعطّل التحدث لها."
+                else "Your camera (ID prefix 22) may not have a speaker — official app disables talk for it.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            var vol by remember(d.id) { mutableFloatStateOf(info.int("setSpkVol")?.toFloat() ?: 50f) }
+            Text((if (arabic) "مستوى مكبّر الكاميرا (تجريبي): " else "Camera speaker volume (experimental): ") + vol.toInt(), style = MaterialTheme.typography.labelMedium)
+            com.camhub.app.ui.components.HomeSlider(vol, { vol = it }, valueRange = 0f..100f, enabled = ready, onValueChangeFinished = { cmd(V720Commands.speakerVolume(vol.toInt())) })
+        }
+
+        // ---------------------------------------------------------------- Image
+        if (part == V720Part.IMAGE) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip(if (arabic) "قلب الصورة" else "Flip image", d.imageFlipped == true, ready) { vm.send(DeviceCommand(d.id, cameraAction = if (d.imageFlipped == true) CameraAction.FLIP_OFF else CameraAction.FLIP_ON)) }
+                Chip(if (arabic) "ضوء الحالة" else "Status LED", info.flag("instLed") == true, ready) { cmd(V720Commands.statusLed(info.flag("instLed") != true)) }
+                Chip(if (arabic) "ضوء إضاءة" else "Fill light", info.flag("ledEI") == true, ready) { cmd(V720Commands.fillLight(info.flag("ledEI") != true)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (arabic) "الجودة:" else "Quality:", style = MaterialTheme.typography.bodySmall)
+                Chip(if (arabic) "عادية" else "Standard", info.int("speedGrade") == 1, ready) { cmd(V720Commands.quality(1)) }
+                Chip("HD", info.int("speedGrade") == 2, ready) { cmd(V720Commands.quality(2)) }
+            }
+        }
+
+        // ---------------------------------------------------------------- Detection
+        if (part == V720Part.DETECTION) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Chip(if (arabic) "كشف الحركة" else "Motion detection", info.flag("moveAlert") == true, ready) { cmd(V720Commands.motionDetection(info.flag("moveAlert") != true)) }
+                Text(if (arabic) "الحساسية:" else "Sensitivity:", style = MaterialTheme.typography.bodySmall)
+                for (g in 1..3) Chip(g.toString(), info.int("moveGrade") == g, ready && info.flag("moveAlert") == true) { cmd(V720Commands.motionSensitivity(g)) }
+            }
+        }
+
+        // ---------------------------------------------------------------- Recording / SD
+        if (part == V720Part.CARD) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = ready && !sd.busy, onClick = { sdOpen = true }) {
+                    Icon(Icons.Rounded.SdCard, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (arabic) "بطاقة SD" else "SD card")
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (arabic) "حساسية PIR (215):" else "PIR sensitivity (215):", style = MaterialTheme.typography.bodySmall)
-                    for (g in 1..3) Chip(g.toString(), info.int("pirGrade") == g, ready) { cmd(V720Commands.pirSensitivity(g)) }
+                Chip(if (arabic) "التسجيل على بطاقة الكاميرا" else "Record on camera SD", sd.recording == true, ready && sd.present != false) {
+                    run { st -> st.setSdRecording(sd.recording != true) }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(if (arabic) "درجة IR (214):" else "IR grade (214):", style = MaterialTheme.typography.bodySmall)
-                    for (g in 1..3) Chip(g.toString(), info.int("lightGrade") == g, ready) { cmd(V720Commands.irGrade(g)) }
-                    TextButton(enabled = ready, onClick = { cmd(V720Commands.timeZone(TimeZone.currentSystemDefault().id)) }) {
-                        Text(if (arabic) "مزامنة المنطقة الزمنية (245)" else "Sync time zone (245)")
-                    }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (arabic) "وضع التسجيل:" else "Record mode:", style = MaterialTheme.typography.bodySmall)
+                Chip(if (arabic) "طوال اليوم" else "Full day", info.int("sdMoveMode") == 0, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(0)) }
+                Chip(if (arabic) "عند الحركة" else "On motion", info.int("sdMoveMode") == 1, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(1)) }
+                Chip(if (arabic) "وضع 4" else "Mode 4", info.int("sdMoveMode") == 4, ready && sd.present != false) { cmd(V720Commands.sdRecordMode(4)) }
+                TextButton(enabled = ready && sd.present == true, onClick = {
+                    confirm = Confirm(
+                        if (arabic) "تهيئة بطاقة SD؟" else "Format the SD card?",
+                        if (arabic) "سيتم حذف جميع التسجيلات على بطاقة الكاميرا نهائياً." else "This permanently erases every recording on the camera's SD card.",
+                        if (arabic) "تهيئة" else "Format",
+                    ) { cmd(V720Commands.sdFormat()) }
+                }) { Text(if (arabic) "تهيئة البطاقة" else "Format SD") }
+            }
+        }
+
+        // ---------------------------------------------------------------- Network
+        if (part == V720Part.NETWORK) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(enabled = ready, onClick = { wifiOpen = true }) {
+                    Icon(Icons.Rounded.Wifi, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(if (arabic) "الاتصال بواي فاي المنزل" else "Join home Wi-Fi")
+                }
+                TextButton(enabled = ready, onClick = { apPwdOpen = true }) { Text(if (arabic) "كلمة مرور النقطة" else "Hotspot password") }
+                TextButton(enabled = ready, onClick = {
+                    confirm = Confirm(
+                        if (arabic) "التبديل إلى وضع AP؟" else "Switch to AP mode?",
+                        if (arabic) "ستعود الكاميرا إلى نقطة الاتصال الخاصة بها وتترك شبكة الراوتر." else "The camera goes back to its own hotspot and leaves your router's network.",
+                        if (arabic) "تبديل" else "Switch",
+                    ) { cmd(V720Commands.switchToAp()) }
+                }) { Text(if (arabic) "وضع AP" else "AP mode") }
+            }
+        }
+
+        // ---------------------------------------------------------------- System
+        if (part == V720Part.SYSTEM) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = ready, onClick = { cmd(V720Commands.battery()) }) {
+                    Icon(Icons.Rounded.Refresh, null, Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); Text(if (arabic) "تحديث البطارية" else "Battery")
+                }
+                TextButton(enabled = ready, onClick = {
+                    confirm = Confirm(
+                        if (arabic) "إعادة تشغيل الكاميرا؟" else "Reboot camera?", "", if (arabic) "إعادة تشغيل" else "Reboot",
+                    ) { vm.send(DeviceCommand(d.id, cameraAction = CameraAction.REBOOT)) }
+                }) { Text(if (arabic) "إعادة تشغيل" else "Reboot") }
+                TextButton(enabled = ready, onClick = {
+                    confirm = Confirm(
+                        if (arabic) "إيقاف تشغيل الكاميرا؟" else "Power off the camera?",
+                        if (arabic) "ستنطفئ الكاميرا ولن تتصل حتى تشغّلها يدوياً." else "The camera shuts down and stays offline until you switch it on by hand.",
+                        if (arabic) "إيقاف" else "Power off",
+                    ) { cmd(V720Commands.powerOff()) }
+                }) { Text(if (arabic) "إيقاف التشغيل" else "Power off", color = MaterialTheme.colorScheme.error) }
+            }
+            listOfNotNull(
+                d.v720CameraId()?.let { (if (arabic) "معرّف الكاميرا: " else "Camera ID: ") + it },
+                d.model?.let { (if (arabic) "الطراز: " else "Model: ") + it },
+                (if (arabic) "البرنامج الثابت: " else "Firmware: ") + (d.firmwareVersion ?: if (arabic) "غير معروف" else "unknown"),
+                d.batteryPercent?.let { (if (arabic) "البطارية: " else "Battery: ") + "$it%" },
+                (if (arabic) "بطاقة SD: " else "SD card: ") + when (sd.present) {
+                    true -> if (arabic) "موجودة" else "inserted"
+                    false -> if (arabic) "غير موجودة" else "not detected"
+                    null -> if (arabic) "غير معروف" else "unknown"
+                } + if (sd.busy) (if (arabic) " · قيد الاستخدام (البث متوقف)" else " · in use (live view paused)") else "",
+                accel?.let { "G-sensor: x=${it.x} y=${it.y} z=${it.z}" },
+                if (pcmPlaybackSupported) (if (arabic) "الصوت: ميكروفون الكاميرا (G.711، 8 كيلوهرتز)" else "Audio: camera microphone (G.711, 8 kHz)")
+                else (if (arabic) "الاستماع غير مدعوم على هذه المنصة بعد" else "Listening isn't supported on this platform yet"),
+                if (arabic) "«التسجيل على بطاقة الكاميرا» يرسل الأمر 209 (sdCardReco) — لم يُختبر في وضع AP." else "\"Record on camera SD\" sends command 209 (sdCardReco) — untested in AP mode.",
+            ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
+
+        // ---------------------------------------------------------------- Experimental
+        if (part == V720Part.MORE) {
+            Text(
+                if (arabic) "هذه الأوامر موثّقة لوضع السحابة (MQTT) وتُرسل هنا داخل غلاف 502؛ قد تتجاهلها الكاميرا في وضع AP."
+                else "These codes are documented for cloud (MQTT) mode and are sent here inside the 502 wrapper; the camera may ignore them in AP mode.",
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Chip("PIR (213)", info.flag("pirAlert") == true, ready) { cmd(V720Commands.pirAlert(info.flag("pirAlert") != true)) }
+                Chip(if (arabic) "عكس الصورة (256)" else "Image inverted (256)", info.flag("camInvertedDev") == true, ready) { cmd(V720Commands.imageInverted(info.flag("camInvertedDev") != true)) }
+                Chip(if (arabic) "إضاءة IR (243)" else "IR lighting (243)", info.int("irLighting").let { it != null && it != 0 }, ready) { cmd(V720Commands.irLighting(if (info.int("irLighting").let { it != null && it != 0 }) 0 else 1)) }
+                Chip("OSD (244)", info.flag("humanOsd") == true, ready) { cmd(V720Commands.humanOsd(info.flag("humanOsd") != true)) }
+                Chip(if (arabic) "تتبع (248)" else "Tracker (248)", info.flag("tracker") == true, ready) { cmd(V720Commands.tracker(info.flag("tracker") != true)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (arabic) "حساسية PIR (215):" else "PIR sensitivity (215):", style = MaterialTheme.typography.bodySmall)
+                for (g in 1..3) Chip(g.toString(), info.int("pirGrade") == g, ready) { cmd(V720Commands.pirSensitivity(g)) }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(if (arabic) "درجة IR (214):" else "IR grade (214):", style = MaterialTheme.typography.bodySmall)
+                for (g in 1..3) Chip(g.toString(), info.int("lightGrade") == g, ready) { cmd(V720Commands.irGrade(g)) }
+                TextButton(enabled = ready, onClick = { cmd(V720Commands.timeZone(TimeZone.currentSystemDefault().id)) }) {
+                    Text(if (arabic) "مزامنة المنطقة الزمنية (245)" else "Sync time zone (245)")
                 }
             }
         }
@@ -332,14 +327,6 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
 }
 
 private class Confirm(val title: String, val text: String, val confirmLabel: String, val action: () -> Unit)
-
-@Composable
-private fun Group(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary)
-        content()
-    }
-}
 
 /**
  * Color or infrared picture. Two buttons, not a switch: a switch that is wrong about the camera's state sends the opposite of

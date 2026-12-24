@@ -1,5 +1,25 @@
 package com.camhub.app.ui.discovery
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.camhub.app.platform.CameraHotspot
+import com.camhub.app.platform.HotspotState
+import com.camhub.app.presentation.CameraFinder.Problem
+import com.camhub.app.presentation.CameraFinder.State
+import com.camhub.app.ui.components.PillButton
+import com.camhub.app.ui.components.PillStyle
+import com.camhub.app.ui.components.TextButton
+import com.camhub.app.ui.theme.Lucide
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,6 +65,97 @@ fun CameraDiscoveryEffects(container: AppContainer) {
         if (settings.autoScan && settings.notifications) container.systemNotifier.requestPermission()
     }
 }
+
+/** What "Add camera" is doing, and the little it may have to ask. Draws nothing while there is nothing to say. */
+@Composable
+fun ConnectCard(vm: CamHubViewModel, arabic: Boolean) {
+    fun t(en: String, ar: String) = if (arabic) ar else en
+    val state by vm.cameraFinder.state.collectAsState()
+    val wifi by CameraHotspot.state.collectAsState()
+    if (state == State.Idle && wifi != HotspotState.JOINED) return
+    val hint = MaterialTheme.colorScheme.onSurfaceVariant
+    GlassPanel(Modifier.fillMaxWidth(), contentPadding = 20.dp) {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (val s = state) {
+                State.Idle -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("On the camera's own Wi-Fi", "متصل بشبكة الكاميرا"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { CameraHotspot.leave() }) { Text(t("Leave camera Wi-Fi", "اترك شبكة الكاميرا")) }
+                }
+                State.Searching, is State.Joining -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text(if (s is State.Joining) t("Connecting to ${s.ssid}…", "جارٍ الاتصال بـ ${s.ssid}…") else t("Looking for cameras…", "جارٍ البحث عن كاميرات…"), Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = vm.cameraFinder::close) { Text(t("Cancel", "إلغاء")) }
+                }
+                is State.Choose -> {
+                    Text(t("Several cameras are near. Which one?", "عدة كاميرات قريبة. أيّها؟"), style = MaterialTheme.typography.titleSmall)
+                    s.hotspots.forEach { h -> PillButton(h.ssid, onClick = { vm.joinCamera(h) }, icon = Lucide.Video, style = PillStyle.Outline) }
+                    TextButton(onClick = vm.cameraFinder::close) { Text(t("Cancel", "إلغاء")) }
+                }
+                is State.AskPassword -> {
+                    var password by remember(s) { mutableStateOf("") }
+                    Text(
+                        if (s.wrong) t("Couldn't join ${s.hotspot.ssid}. Is the password right?", "تعذّر الاتصال بـ ${s.hotspot.ssid}. هل كلمة المرور صحيحة؟")
+                        else t("${s.hotspot.ssid} has a password. It is on the camera or in its manual.", "شبكة ${s.hotspot.ssid} لها كلمة مرور. تجدها على الكاميرا أو في دليلها."),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    PasswordField(password, t("Camera Wi-Fi password", "كلمة مرور شبكة الكاميرا")) { password = it }
+                    Row {
+                        PillButton(t("Connect", "اتصال"), onClick = { vm.joinCamera(s.hotspot, password) }, enabled = password.length >= 8)
+                        TextButton(onClick = vm.cameraFinder::close) { Text(t("Cancel", "إلغاء")) }
+                    }
+                }
+                is State.Failed -> {
+                    Text(
+                        when (s.problem) {
+                            Problem.NOTHING_FOUND -> t("No new camera found. Switch it on, bring it close and try again.", "لم يُعثر على كاميرا جديدة. شغّلها وقرّبها ثم حاول من جديد.")
+                            Problem.NO_PERMISSION -> t("No camera on this Wi-Fi. To see the cameras' own hotspots, Android wants the location permission; the app never reads your position. Or join the camera's Wi-Fi in the phone's settings.", "لا كاميرا على هذه الشبكة. لرؤية نقاط اتصال الكاميرات يطلب أندرويد إذن الموقع، والتطبيق لا يقرأ موقعك أبداً. أو اتصل بشبكة الكاميرا من إعدادات الهاتف.")
+                            Problem.WIFI_OR_LOCATION_OFF -> t("Switch on Wi-Fi and Location in the phone, then try again.", "فعّل Wi-Fi والموقع في الهاتف ثم حاول من جديد.")
+                            Problem.UNSUPPORTED -> t("No camera on this Wi-Fi. If yours has its own hotspot, join it in the phone's Wi-Fi settings and come back.", "لا كاميرا على هذه الشبكة. إن كان لكاميرتك نقطة اتصال فاتصل بها من إعدادات Wi-Fi ثم عُد.")
+                            Problem.NOT_JOINED -> t("The phone didn't join the camera's Wi-Fi. Bring it close and try again.", "لم يتصل الهاتف بشبكة الكاميرا. قرّبها وحاول من جديد.")
+                            Problem.NO_ANSWER -> t("Joined, but nothing there speaks a language the app knows.", "تم الاتصال بالشبكة، لكن لا شيء فيها يتحدث لغة يعرفها التطبيق.")
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PillButton(t("Try again", "حاول من جديد"), onClick = vm::connectCamera, icon = Lucide.Radar)
+                        PillButton(t("Phone Wi-Fi settings", "إعدادات Wi-Fi"), onClick = { CameraHotspot.openWifiSettings() }, style = PillStyle.Outline)
+                        TextButton(onClick = vm.cameraFinder::close) { Text(t("Close", "إغلاق")) }
+                    }
+                    Text(t("You can also enter a camera by hand in Settings.", "يمكنك أيضاً إدخال كاميرا يدوياً من الإعدادات."), style = MaterialTheme.typography.bodySmall, color = hint)
+                }
+            }
+        }
+    }
+}
+
+/** User name and password for a camera that refused the login: nothing else. */
+@Composable
+fun LoginDialog(name: String, user: String, arabic: Boolean, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+    var u by remember { mutableStateOf(user.ifEmpty { "admin" }) }
+    var p by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (arabic) "«$name» تطلب كلمة مرور" else "“$name” wants a password") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    if (arabic) "نفس ما تستخدمه في تطبيق الكاميرا. كاميرات Tapo: «حساب الكاميرا» من الإعدادات المتقدمة في تطبيق Tapo." else "The one of the camera's own app. Tapo: the “Camera Account” from Advanced settings in the Tapo app.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(u, { u = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text(if (arabic) "المستخدم" else "Username") })
+                PasswordField(p, if (arabic) "كلمة المرور" else "Password") { p = it }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(u.trim(), p) }) { Text(if (arabic) "اتصال" else "Connect") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") } },
+    )
+}
+
+@Composable
+private fun PasswordField(value: String, label: String, onChange: (String) -> Unit) = OutlinedTextField(
+    value, onChange, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text(label) },
+    visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+)
 
 /** "New cameras found" card for the top of the grid. Draws nothing when there is nothing new. */
 @Composable

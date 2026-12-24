@@ -4,9 +4,16 @@ import com.camhub.app.debug.DebugLogger
 import com.camhub.app.debug.LogChannel
 import com.camhub.app.debug.LogDirection
 import com.camhub.app.integration.Integration
+import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.discovery.filterFoundCameras
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraIntegration
+import com.camhub.app.integration.camera.DvripIntegration
 import com.camhub.app.integration.camera.Go2RtcIntegration
+import com.camhub.app.integration.camera.GoProIntegration
+import com.camhub.app.integration.camera.JieliIntegration
+import com.camhub.app.integration.camera.PpppIntegration
+import com.camhub.app.integration.camera.ReolinkIntegration
 import com.camhub.app.integration.camera.ZiotIntegration
 import com.camhub.app.integration.camera.pv.PvIntegration
 import com.camhub.app.integration.camera.runCatchingCancellable
@@ -63,6 +70,7 @@ class CameraHub(
     private val state = MutableStateFlow(load())
     private val running = MutableStateFlow<Map<String, Integration>>(emptyMap())
     private val lifecycle = Mutex()
+    private val adding = Mutex()
     private var hubScope: CoroutineScope? = null
 
     private val rawDevices: StateFlow<List<SmartDevice>> = running.flatMapLatest { m ->
@@ -109,6 +117,11 @@ class CameraHub(
         IntegrationKind.V720 -> V720Integration(c, logger)
         IntegrationKind.PV_NOVATEK -> PvIntegration(c, logger, http)
         IntegrationKind.ZIOT -> ZiotIntegration(c, logger)
+        IntegrationKind.PPPP -> PpppIntegration(c, logger)
+        IntegrationKind.JIELI -> JieliIntegration(c, logger)
+        IntegrationKind.DVRIP -> DvripIntegration(c, logger)
+        IntegrationKind.GOPRO -> GoProIntegration(c, logger, http)
+        IntegrationKind.REOLINK -> ReolinkIntegration(c, logger)
         IntegrationKind.GO2RTC -> Go2RtcIntegration(c, logger, http)
     }
 
@@ -135,6 +148,17 @@ class CameraHub(
         }
         log("Integration ${cfg.kind.label} @ ${cfg.host} saved")
         return cfg
+    }
+
+    val configs: List<IntegrationConfig> get() = state.value.integrations
+
+    /** Adds every camera of [found] whose address has none yet. */
+    suspend fun addFound(found: List<FoundCamera>): List<IntegrationConfig> = adding.withLock {
+        filterFoundCameras(found, configs, emptySet()).map { cam ->
+            val t = LanScanner.parseTarget(cam.pairAddress.substringAfter("://"))
+            val kind = cam.kind.integration
+            addIntegration(IntegrationConfig("", kind, cam.label, t.host, port = t.port ?: if (cam.port == 80) 80 else kind.defaultPort, onvifPath = t.path ?: DEFAULT_ONVIF_PATH))
+        }
     }
 
     suspend fun removeIntegration(id: String) {

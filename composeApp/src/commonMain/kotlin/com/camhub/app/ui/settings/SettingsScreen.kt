@@ -98,8 +98,13 @@ private fun AddedCamerasSection(vm: CamHubViewModel, arabic: Boolean) {
             else "No cameras yet. The app talks to your cameras directly over Wi-Fi: no account, no cloud.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        list.forEach { st -> key(st.config.id) { IntegrationRow(st, arabic, vm) } }
-        PillButton(if (arabic) "إضافة كاميرا" else "Add camera", onClick = { adding = true }, icon = Lucide.Plus)
+        list.forEach { st -> key(st.config.id) { IntegrationRow(st, arabic, vm, editable = true) } }
+        Text(
+            if (arabic) "«إضافة كاميرا» في صفحة الكاميرات تجدها وتتصل بها وحدها. الإضافة اليدوية للعنوان والمنفذ لمن يحتاجها."
+            else "“Add camera” on the Cameras page finds and connects by itself. By hand is for when you want to enter the address yourself.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PillButton(if (arabic) "إضافة يدوية" else "Add by hand", onClick = { adding = true }, icon = Lucide.Plus)
     }
 }
 
@@ -116,6 +121,11 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
             if (arabic) "يبحث عند فتح التطبيق وعند تغيّر شبكة Wi-Fi وبشكل دوري، ويستثني الكاميرات المضافة والمتجاهلة."
             else "On app start, when the Wi-Fi network changes, and periodically. Cameras you added or dismissed are skipped.",
             cfg.autoScan, vm::setCameraAutoScan,
+        )
+        SwitchRow(
+            if (arabic) "اتصال تلقائي بالكاميرات الجديدة" else "Connect new cameras automatically",
+            if (arabic) "تُضاف كل كاميرا يعثر عليها البحث دون سؤال. الكاميرات التي أزلتها لا تعود إلا بـ«إضافة كاميرا»." else "Every camera a scan finds is added without asking. Ones you removed only come back with “Add camera”.",
+            cfg.autoConnect, vm::setCameraAutoConnect,
         )
         if (cfg.autoScan) {
             Text(if (arabic) "الفاصل الزمني" else "Scan every", style = MaterialTheme.typography.labelLarge)
@@ -162,7 +172,7 @@ private fun RecordingsSection(vm: CamHubViewModel, arabic: Boolean) {
         ) { on -> vm.updateGuard { it.copy(stamp = on) } }
         SwitchRow(
             if (arabic) "الصوت في الفيديو" else "Sound in videos",
-            if (arabic) "لكاميرات V720 وZ-IoT التي فيها ميكروفون. التصوير المتتابع بلا صوت دائماً." else "For V720 and Z-IoT cameras with a microphone. Time-lapses never have sound.",
+            if (arabic) "لكاميرات V720 وZ-IoT وXMEye التي فيها ميكروفون. التصوير المتتابع بلا صوت دائماً." else "For V720, Z-IoT and XMEye cameras with a microphone. Time-lapses never have sound.",
             cfg.sound,
         ) { on -> vm.updateGuard { it.copy(sound = on) } }
         Text(if (arabic) "حذف التسجيلات التلقائية القديمة" else "Delete old automatic recordings", style = MaterialTheme.typography.labelLarge)

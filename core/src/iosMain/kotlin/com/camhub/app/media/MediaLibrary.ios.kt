@@ -42,6 +42,8 @@ actual object MediaLibrary {
         }.sortedByDescending { it.modifiedMs }
     }
 
+    actual suspend fun thumbnail(item: MediaItem): ByteArray? = null
+
     actual suspend fun delete(item: MediaItem): Boolean = withContext(Dispatchers.IO) {
         NSFileManager.defaultManager.removeItemAtPath(item.ref, null)
     }

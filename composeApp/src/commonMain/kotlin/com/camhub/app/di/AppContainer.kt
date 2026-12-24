@@ -1,5 +1,13 @@
 package com.camhub.app.di
 
+import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.model.IntegrationHealth
+import com.camhub.app.presentation.CameraFinder
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import com.camhub.app.platform.setBackgroundWatch
 import com.camhub.app.integration.camera.watchMode
 import com.camhub.app.integration.camera.CameraFrames
@@ -57,6 +65,29 @@ class AppContainer(
         arabic = { preferences.languageCode.value == "ar" },
     )
 
+    /** Names of cameras that were just added by themselves. */
+    val connected = MutableSharedFlow<String>(extraBufferCapacity = 8)
+
+    private suspend fun connect(found: List<FoundCamera>) = hub.addFound(found).forEach { connected.tryEmit(it.name) }
+
+    /** Looks at once and adds what is there. */
+    private suspend fun lookForCameras(removedToo: Boolean): CameraFinder.Outcome {
+        // Before a running scan ends: what that one adds was found too.
+        val before = hub.configs.mapTo(mutableSetOf()) { it.id }
+        if (removedToo) cameraDiscoveryStore.resetDismissed()
+        cameraScanner.scanning.first { !it }
+        connect(cameraScanner.scanNow())
+        val here = hub.integrations.value.filter { it.config.host in cameraScanner.seenHosts }
+        // Failed ones ask again only after a while.
+        here.filter { it.config.enabled && it.health is IntegrationHealth.Failed }.forEach { hub.addIntegration(it.config) }
+        return CameraFinder.Outcome(added = hub.configs.count { it.id !in before }, cameras = hub.configs.filter { it.host in cameraScanner.seenHosts }.mapTo(mutableSetOf()) { it.id })
+    }
+
+    val cameraFinder = CameraFinder(preferences, ::lookForCameras)
+
+    /** The status bar follows it. */
+    val cameraPageOpen = MutableStateFlow(false)
+
     val guardStore = GuardStore(preferences)
 
     /** Motion alerts, timed recording, time-lapse. */
@@ -74,6 +105,10 @@ class AppContainer(
     init {
         appScope.launch { hub.connect() }
         guard.start()
+        appScope.launch {
+            combine(cameraScanner.found, cameraDiscoveryStore.settings.map { it.autoConnect }.distinctUntilChanged()) { found, on -> if (on) found else emptyList() }
+                .collect { connect(it) }
+        }
         appScope.launch { guard.active.collect { setBackgroundWatch(it) } }
     }
 }

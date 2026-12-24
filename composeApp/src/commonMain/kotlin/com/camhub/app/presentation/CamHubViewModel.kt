@@ -15,9 +15,11 @@ import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.integration.camera.v720.V720Commands
 import com.camhub.app.integration.camera.v720.V720Streams
 import com.camhub.app.model.SmartDevice
+import com.camhub.app.platform.NearbyHotspot
 import com.camhub.app.ui.camera.pvNoticeText
 import com.camhub.app.ui.cameras.normalizeGridColumns
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -68,6 +70,12 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     }
 
     init {
+        viewModelScope.launch { c.connected.collect { name -> haptics.success(); notify((if (isArabic) "أُضيفت الكاميرا: " else "Camera added: ") + name) } }
+        viewModelScope.launch {
+            // On its hotspot last time: go back there, unless some camera answers anyway.
+            delay(8_000)
+            if (cameras.value.none { it.isOnline }) cameraFinder.rejoin(viewModelScope, hub.configs.filter { it.enabled }.mapTo(mutableSetOf()) { it.id })
+        }
         viewModelScope.launch { PvCameras.notices.collect { n -> pvNoticeText(n, isArabic)?.let { (text, error) -> notify(text, error) } } }
     }
 
@@ -92,6 +100,15 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     val cameraDiscovery = c.cameraDiscoveryStore.settings
     private val _addingCamera = MutableStateFlow<String?>(null)
     val addingCamera = _addingCamera.asStateFlow()
+
+    val cameraFinder = c.cameraFinder
+    /** Finds a camera on this network or its own hotspot and connects, without asking for anything it can find out. */
+    fun connectCamera() = cameraFinder.start(viewModelScope)
+    /** For an added camera that lives on its own hotspot; the Cameras tab shows how it goes. */
+    fun reachCamera(id: String) { selectTab(AppTab.CAMERAS); cameraFinder.reach(viewModelScope, id) }
+    fun joinCamera(h: NearbyHotspot, password: String? = null) = cameraFinder.join(viewModelScope, h, password)
+    fun setCameraAutoConnect(on: Boolean) = c.cameraDiscoveryStore.setAutoConnect(on)
+    fun setCameraPageOpen(open: Boolean) { c.cameraPageOpen.value = open }
 
     fun scanCamerasNow() {
         viewModelScope.launch {
@@ -137,7 +154,13 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     }
     fun removeIntegration(id: String) = viewModelScope.launch {
         if (_selectedId.value?.startsWith("$id:") == true) selectDevice(null)
+        // Or the next scan would bring it back.
+        hub.configs.firstOrNull { it.id == id }?.let { cfg -> c.cameraDiscoveryStore.dismiss("${cfg.kind.name.lowercase()}://${cfg.host}") }
         hub.removeIntegration(id)
+    }
+    /** For a camera that refused the login. */
+    fun setLogin(id: String, user: String, password: String) = viewModelScope.launch {
+        hub.configs.firstOrNull { it.id == id }?.let { hub.addIntegration(it.copy(username = user, password = password)) }
     }
     fun setIntegrationEnabled(id: String, on: Boolean) = viewModelScope.launch { hub.setIntegrationEnabled(id, on) }
 

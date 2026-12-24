@@ -8,6 +8,7 @@ import com.camhub.app.discovery.CameraDiscoveryStore
 import com.camhub.app.discovery.CameraProbeOptions
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
+import com.camhub.app.discovery.mergeFoundCameras
 import com.camhub.app.integration.camera.CameraHttpException
 import com.camhub.app.integration.camera.jpegWidth
 import com.camhub.app.integration.camera.ExtraControl
@@ -448,9 +449,11 @@ class CameraSimLiveTest {
                 val scanner = CameraAutoScanner(scope, CameraDiscoveryStore(storage), ints, detector, notifier)
 
                 val first = scanner.scanNow()
-                println("scan 1: " + first.joinToString { "${it.id} ${it.kind} :${it.port} [${it.detail}]" })
-                val cam = first.first { it.id.startsWith("camera://") }
-                val nax = first.first { it.isV720 }
+                assertEquals(1, first.size, "everything here has one address, so it is one camera: $first")
+                val seen = mergeFoundCameras(detector.detect().toList())
+                println("scan 1: " + seen.joinToString { "${it.id} ${it.kind} :${it.port} [${it.detail}]" })
+                val cam = seen.first { it.id.startsWith("camera://") }
+                val nax = seen.first { it.isV720 }
                 assertEquals("camera://127.0.0.1", cam.id)
                 assertEquals(FoundCameraKind.ONVIF, cam.kind)
                 assertEquals(8084, cam.port)
@@ -460,22 +463,16 @@ class CameraSimLiveTest {
                 assertTrue(nax.label.startsWith("Nax_"), nax.label)
                 assertEquals(1, sent.size, "one notification for the first sighting")
 
-                // Adding the V720 camera removes it from the offer; the ONVIF one stays.
+                // Added one way, it is not offered another way, nor announced again.
                 hub.addIntegration(IntegrationConfig("", IntegrationKind.V720, "Nax Cam", "127.0.0.1", port = 6123))
                 withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.V720 } } }
-                val left = scanner.scanNow()
-                assertEquals(setOf("camera://127.0.0.1", "ziot://127.0.0.1"), left.map { it.id }.toSet())
-                assertEquals(1, sent.size, "no new notification for already-announced cameras")
-
-                // "Add" path: pair through the same address the card uses; then nothing is left to offer.
-                val paired = hub.pair(cam.pairAddress, "ONVIF · ${cam.label}").getOrThrow()
-                assertEquals(CameraStreamKind.MJPEG, paired.streamKind)
-                withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.CAMERA } } }
-                val ziot = hub.pair(left.first { it.kind == FoundCameraKind.ZIOT }.pairAddress, "Z-IoT").getOrThrow()
-                assertEquals("rtsp://127.0.0.1:7070/webcam", ziot.streamUrl)
-                withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.ZIOT } } }
                 assertEquals(emptyList(), scanner.scanNow())
                 assertEquals(emptyList(), scanner.found.first { true })
+                assertEquals(1, sent.size, "no new notification for already-announced cameras")
+
+                // The addresses found lead to working cameras.
+                assertEquals(CameraStreamKind.MJPEG, hub.pair(cam.pairAddress, "ONVIF · ${cam.label}").getOrThrow().streamKind)
+                assertEquals("rtsp://127.0.0.1:7070/webcam", hub.pair(seen.first { it.kind == FoundCameraKind.ZIOT }.pairAddress, "Z-IoT").getOrThrow().streamUrl)
                 println("✓ camera auto-scan: found ONVIF+V720 sims, excluded added ones, 1 notification")
                 hub.disconnect()
             } finally {

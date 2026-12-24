@@ -42,3 +42,8 @@ actual fun networkChanges(): Flow<String?> = flow {
         delay(30_000)
     }
 }
+
+actual fun wifiIpv4s(): List<String> = emptyList()
+
+// To do with the next iOS version: CommonCrypto.
+actual fun aesCfb(key: ByteArray, iv: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray = throw UnsupportedOperationException("This camera is not supported on iOS yet")

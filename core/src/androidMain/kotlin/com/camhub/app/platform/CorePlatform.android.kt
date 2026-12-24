@@ -46,3 +46,18 @@ actual fun networkChanges(): Flow<String?> = callbackFlow {
     val registered = cm != null && runCatching { cm.registerNetworkCallback(request, callback) }.isSuccess
     awaitClose { if (registered) runCatching { cm?.unregisterNetworkCallback(callback) } }
 }
+
+private val WIFI_INTERFACES = listOf("wlan", "swlan", "eth", "p2p", "ap")
+
+actual fun wifiIpv4s(): List<String> = runCatching {
+    java.net.NetworkInterface.getNetworkInterfaces().toList()
+        .filter { n -> n.isUp && WIFI_INTERFACES.any { n.name.startsWith(it) } }
+        .flatMap { it.inetAddresses.toList() }.filterIsInstance<java.net.Inet4Address>().mapNotNull { it.hostAddress }
+}.getOrDefault(emptyList())
+
+actual fun aesCfb(key: ByteArray, iv: ByteArray, data: ByteArray, encrypt: Boolean): ByteArray =
+    javax.crypto.Cipher.getInstance("AES/CFB/NoPadding").run {
+        init(if (encrypt) javax.crypto.Cipher.ENCRYPT_MODE else javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"), javax.crypto.spec.IvParameterSpec(iv))
+        // Some providers want whole blocks; what follows never changes what comes before.
+        doFinal(data.copyOf((data.size + 15) / 16 * 16)).copyOf(data.size)
+    }
