@@ -1,5 +1,6 @@
 package com.camhub.app
 
+import com.camhub.app.integration.camera.withoutDelimiter
 import com.camhub.app.integration.camera.DigestAuth
 import com.camhub.app.integration.camera.MjpegFrameExtractor
 import com.camhub.app.integration.camera.md5
@@ -287,5 +288,14 @@ class Md5DigestTest {
         assertNull(DigestAuth.parseChallenge("Basic realm=\"x\""))
         assertNull(DigestAuth.parseChallenge("Digest realm=\"x\", nonce=\"n\", algorithm=SHA-256"))
         assertNull(DigestAuth.parseChallenge("Digest realm=\"x\""))
+    }
+
+    @Test
+    fun picturesBeginWithTheirParameterSets() {
+        fun bytes(vararg b: Int) = ByteArray(b.size) { b[it].toByte() }
+        val sps = bytes(0, 0, 0, 1, 0x67, 1, 2, 3)
+        assertContentEquals(sps, withoutDelimiter(bytes(0, 0, 0, 1, 9, 0xF0) + sps))
+        assertContentEquals(sps, withoutDelimiter(bytes(0, 0, 1, 9, 0xF0) + sps))
+        assertContentEquals(sps, withoutDelimiter(sps))
     }
 }

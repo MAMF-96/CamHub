@@ -42,6 +42,13 @@ class DeviceSmokeTest {
         device.takeScreenshot(File(dir, "%02d_%s.png".format(++shot, name)))
     }
 
+    /** The test film has coloured bars: a decoder that got the size wrong shows one colour. */
+    private fun colourful() {
+        val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()!!
+        val row = (0 until shot.width step 10).map { shot.getPixel(it, shot.height * 42 / 100) }
+        assertTrue(row.distinctBy { (it shr 6) and 0x030303 }.size >= 5, "the picture has its colours")
+    }
+
     private fun find(sel: BySelector, what: String, timeoutMs: Long = 20_000): UiObject2 {
         val end = SystemClock.uptimeMillis() + timeoutMs
         var o: UiObject2?
@@ -307,6 +314,7 @@ class DeviceSmokeTest {
         openLast("Helmet")
         desc("Camera battery 81%")
         photo("gopro")
+        colourful()
         record("gopro_recorded")
         back()
         addCamera(IntegrationKind.ESEE.label, "Yard", 2 to "8097")

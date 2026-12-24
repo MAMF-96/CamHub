@@ -108,6 +108,15 @@ internal fun videoCodecOf(unit: ByteArray): Boolean? {
     return null
 }
 
+/**
+ * Leaves out the H.264 "a picture begins" mark that MPEG-TS cameras (GoPro) put before the parameter sets: some
+ * decoders look for the size only at the very start and otherwise draw a small picture into a big green one.
+ */
+internal fun withoutDelimiter(unit: ByteArray): ByteArray {
+    val at = if (unit.size > 6 && unit.u8(2) == 0) 4 else 3
+    return if (unit.size > at + 2 && unit.u8(at - 1) == 1 && unit.u8(at) == 9) unit.copyOfRange(at + 2, unit.size) else unit
+}
+
 /** Video units in, JPEG pictures out. Begins with the first complete picture and starts over with the next one after a loss. */
 internal class VideoPictures(private val open: (Boolean, Int, Int) -> VideoToJpeg = ::videoToJpeg) {
     private var decoder: VideoToJpeg? = null
@@ -125,7 +134,7 @@ internal class VideoPictures(private val open: (Boolean, Int, Int) -> VideoToJpe
         if (codec != null) waiting = false
         val d = decoder
         if (waiting || d == null) return emptyList()
-        return d.feed(unit) ?: emptyList<ByteArray>().also { waiting = true }
+        return d.feed(if (h265) unit else withoutDelimiter(unit)) ?: emptyList<ByteArray>().also { waiting = true }
     }
 
     /** Something was lost on the way: what follows builds on it and would be garbage. */
