@@ -189,7 +189,9 @@ class DeviceSmokeTest {
         tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         Thread.sleep(3_000)
         assertTrue("WatchService" !in shell("dumpsys activity services ${context.packageName}"), "nothing left to watch: the service ends")
-        back()
+        closePanel()
+        // Not the arrow: a motion alert may have come down over it.
+        device.pressBack()
     }
 
     @Test
