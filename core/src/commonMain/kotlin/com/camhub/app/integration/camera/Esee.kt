@@ -61,10 +61,11 @@ internal object Esee {
     }
 
     /** Runs [block] with a bubble connection that accepted the login; null when the camera knows no such thing. */
-    private suspend fun <T> bubble(a: CameraAddress, stream: Int, block: suspend (TcpConnection, String) -> T): T? =
+    private suspend fun <T> bubble(a: CameraAddress, stream: Int, login: Boolean = true, block: suspend (TcpConnection, String) -> T): T? =
         rawHttp(CameraAddress("http://${a.host}:${a.port}", PORT), "GET", "/bubble/live?ch=0&stream=$stream") { c, h ->
             if (h.status != 200 || h.header("content-type")?.contains("bubble", ignoreCase = true) == false) return@rawHttp null
             val xml = withTimeoutOrNull(3_000) { runCatchingCancellable { c.textTo("</bubble>") }.getOrNull() } ?: return@rawHttp null
+            if (!login) return@rawHttp block(c, xml)
             val (command, b) = withTimeoutOrNull(5_000) {
                 // Hanging up on the login is a no as well.
                 runCatchingCancellable { c.say(packet(AUTH, 0x0E16C271, auth(a))); c.read() }.getOrElse { throw it as? CameraHttpException ?: LoginRefusedException() }
@@ -84,6 +85,14 @@ internal object Esee {
 
     /** False when there is no such camera; throws when it refuses the login. */
     suspend fun answers(a: CameraAddress): Boolean = bubble(a, 0) { _, _ -> true } ?: livestream(a, 0) { _, _ -> true } ?: false
+
+    /** For the search: without a login, so none is refused again and again. */
+    suspend fun looksLike(a: CameraAddress): Boolean = try {
+        (bubble(a, 0, login = false) { _, _ -> true } ?: livestream(a, 0) { _, _ -> true }) == true
+    } catch (_: LoginRefusedException) {
+        // Asking for the login is an answer too, unless it does so for anything, as routers do.
+        rawHttp(a, "GET", "/camhub-no-such-page") { _, h -> h.status != 401 }
+    }
 
     suspend fun watch(a: CameraAddress, small: Boolean, onSound: (ShortArray) -> Unit, onVideo: suspend (Video) -> Unit) {
         val stream = if (small) 1 else 0

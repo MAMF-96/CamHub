@@ -12,6 +12,8 @@ import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.client.statement.readRawBytes
+import io.ktor.utils.io.readRemaining
+import kotlinx.io.readByteArray
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
@@ -115,8 +117,17 @@ suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000
 internal suspend fun fetchText(http: HttpClient, url: String, credentialHost: String?, timeoutMs: Long = 4_000): String =
     authenticatedGet(http, url, credentialHost, { timeout { requestTimeoutMillis = timeoutMs; connectTimeoutMillis = timeoutMs } }) { r ->
         if (!r.status.isSuccess()) statusError(r.status)
-        r.bodyAsText()
+        smallText(r)
     }
+
+/** The body as text; an endless one is an error and not a full memory. */
+internal suspend fun smallText(r: HttpResponse): String {
+    val b = r.bodyAsChannel().readRemaining(MAX_TEXT + 1L).readByteArray()
+    if (b.size > MAX_TEXT) throw CameraHttpException("Answer too long")
+    return b.decodeToString()
+}
+
+private const val MAX_TEXT = 4 * 1024 * 1024
 
 /**
  * Live JPEG frames from an MJPEG (`multipart/x-mixed-replace`) stream. Cold: the HTTP request

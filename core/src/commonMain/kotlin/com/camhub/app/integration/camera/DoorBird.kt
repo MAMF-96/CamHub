@@ -46,8 +46,9 @@ fun doorBirdFrames(http: HttpClient, url: String, credentialHost: String?): Flow
         // It lets one listener in at a time: only while somebody here really listens.
         sounds.subscriptionCount.map { it > 0 }.distinctUntilChanged().collectLatest { wanted ->
             while (wanted) {
-                runCatchingCancellable { doorBirdSound(http, "$base/bha-api/audio-receive.cgi", credentialHost) { sounds.tryEmit(it) } }
-                delay(3_000)
+                val e = runCatchingCancellable { doorBirdSound(http, "$base/bha-api/audio-receive.cgi", credentialHost) { sounds.tryEmit(it) } }.exceptionOrNull()
+                // A user who may watch but not listen: many refusals could lock the account.
+                delay(if (e is LoginRefusedException) 600_000 else 3_000)
             }
         }
     }
@@ -58,6 +59,7 @@ fun doorBirdFrames(http: HttpClient, url: String, credentialHost: String?): Flow
 private suspend fun doorBirdSound(http: HttpClient, url: String, credentialHost: String?, onSound: (ShortArray) -> Unit) = authenticatedGet(
     http, url, credentialHost, { timeout { requestTimeoutMillis = HttpTimeoutConfig.INFINITE_TIMEOUT_MS; connectTimeoutMillis = 5_000; socketTimeoutMillis = 15_000 } },
 ) { r ->
+    if (r.status.value == 401) throw LoginRefusedException()
     if (!r.status.isSuccess()) throw CameraHttpException("Camera answered HTTP ${r.status.value}")
     val ch = r.bodyAsChannel()
     val b = ByteArray(1_600)

@@ -6,10 +6,9 @@ import com.camhub.app.platform.currentTimeMillis
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeoutConfig
 import io.ktor.client.plugins.timeout
-import io.ktor.client.request.post
+import io.ktor.client.request.preparePost
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsChannel
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readByteArray
@@ -42,9 +41,11 @@ internal class Sony(private val http: HttpClient, private val host: String, priv
 
     suspend fun call(method: String, vararg params: JsonElement, version: String = "1.0", timeoutMs: Long = 8_000): JsonArray {
         val body = JsonObject(mapOf("method" to JsonPrimitive(method), "params" to JsonArray(params.toList()), "id" to JsonPrimitive(1), "version" to JsonPrimitive(version)))
-        val r = http.withoutRedirects().post(endpoint) { setBody(body.toString()); timeout { requestTimeoutMillis = timeoutMs; socketTimeoutMillis = timeoutMs; connectTimeoutMillis = 3_000 } }
-        if (!r.status.isSuccess()) throw CameraHttpException("Camera answered HTTP ${r.status.value}")
-        val o = Json.parseToJsonElement(r.bodyAsText()) as? JsonObject ?: throw CameraHttpException("Unexpected answer")
+        val text = http.withoutRedirects().preparePost(endpoint) { setBody(body.toString()); timeout { requestTimeoutMillis = timeoutMs; socketTimeoutMillis = timeoutMs; connectTimeoutMillis = 3_000 } }.execute { r ->
+            if (!r.status.isSuccess()) throw CameraHttpException("Camera answered HTTP ${r.status.value}")
+            smallText(r)
+        }
+        val o = Json.parseToJsonElement(text) as? JsonObject ?: throw CameraHttpException("Unexpected answer")
         (o["error"] as? JsonArray)?.let { e -> throw SonyError((e.getOrNull(0) as? JsonPrimitive)?.intOrNull ?: 0, "Camera says: " + ((e.getOrNull(1) as? JsonPrimitive)?.contentOrNull ?: "error")) }
         return o["result"] as? JsonArray ?: o["results"] as? JsonArray ?: throw CameraHttpException("Unexpected answer")
     }
@@ -64,8 +65,9 @@ internal class Sony(private val http: HttpClient, private val host: String, priv
 
     suspend fun status(): SonyStatus {
         // Newer versions of the call also tell the battery.
-        for (v in listOfNotNull(eventVersion).ifEmpty { listOf("1.3", "1.2", "1.0") }) {
-            val events = try { call("getEvent", JsonPrimitive(false), version = v) } catch (e: SonyError) { if (v == "1.0") throw e else continue }
+        val known = eventVersion
+        for (v in listOfNotNull(known).ifEmpty { listOf("1.3", "1.2", "1.0") }) {
+            val events = try { call("getEvent", JsonPrimitive(false), version = v) } catch (e: SonyError) { if (v == "1.0" || v == known) { eventVersion = null; throw e } else continue }
             eventVersion = v
             return sonyStatus(events)
         }

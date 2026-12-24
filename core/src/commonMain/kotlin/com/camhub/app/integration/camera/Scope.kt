@@ -64,6 +64,9 @@ internal abstract class ScopeTalk {
     var asking = false
 }
 
+/** No picture is larger; what claims to be is dropped before it fills the memory. */
+private const val MAX_PICTURE = 4 * 1024 * 1024
+
 /** Joins the numbered pieces of a picture, in any order. A new picture throws an unfinished one away. */
 internal class ScopePieces {
     private var id: Any? = null
@@ -73,8 +76,9 @@ internal class ScopePieces {
     /** [count] 0 = not known yet. Pieces count from 0. */
     fun add(picture: Any, index: Int, count: Int, piece: ByteArray): ByteArray? {
         if (picture == done || index !in 0..MAX || count > MAX) return null
-        if (picture != id) { id = picture; pieces = HashMap(); total = 0 }
-        pieces[index] = piece
+        if (picture != id) { id = picture; pieces = HashMap(); total = 0; size = 0 }
+        size += piece.size - (pieces.put(index, piece)?.size ?: 0)
+        if (size > MAX_PICTURE) { pieces = HashMap(); done = picture; id = null; return null }
         if (count > 0) total = count
         if (total == 0 || pieces.size < total) return null
         val parts = (0 until total).map { pieces[it] ?: return null }
@@ -82,6 +86,7 @@ internal class ScopePieces {
         return parts.joined()
     }
     private var total = 0
+    private var size = 0
 
     /** The same number may come again for the next picture. */
     fun forget() { done = null }
@@ -169,7 +174,9 @@ internal class SoulearTalk : ScopeTalk() {
         if (d.size < header) return emptyList()
         if (d.u8(2) != picture) { picture = d.u8(2); parts = mutableListOf(); whole = true } else if (d.u8(1) != (last + 1) and 0xFF) whole = false
         last = d.u8(1)
-        parts += d.copyOfRange(header, d.size)
+        // The number of pieces is one byte.
+        if (parts.size > 255) whole = false
+        if (whole) parts += d.copyOfRange(header, d.size)
         if (d.u8(3) == 0) return emptyList()
         val done = if (whole && parts.size == d.u8(4)) parts.joined() else null
         picture = -1
@@ -334,6 +341,7 @@ internal class EteqTalk(private val pictures: VideoPictures = VideoPictures()) :
     private var started = false
     private val early = HashMap<Int, ByteArray>()
     private var unit = mutableListOf<ByteArray>()
+    private var joined = 0
     private var size = 0
 
     /** Our own packets not yet confirmed. */
@@ -394,10 +402,13 @@ internal class EteqTalk(private val pictures: VideoPictures = VideoPictures()) :
         val data = items["Data"] ?: return null
         if (items["Type"]?.decodeToString()?.let { it != "Video" } == true) return null
         fun be32(i: Int) = (info.be16(4 * i) shl 16) or info.be16(4 * i + 2)
-        if (be32(3) == 0) { if (unit.isNotEmpty()) pictures.lost(); unit = mutableListOf(); size = be32(1) }
+        if (be32(3) == 0) { if (unit.isNotEmpty()) pictures.lost(); unit = mutableListOf(); size = be32(1).takeIf { it in 1..MAX_PICTURE } ?: 0; joined = 0 }
         else if (be32(3) != unit.size) return null.also { pictures.lost(); unit = mutableListOf(); size = 0 }
+        // Not begun, or too large to be true.
+        if (size == 0) { unit = mutableListOf(); return null }
         unit += data
-        if (size == 0 || unit.sumOf { it.size } < size) return null
+        joined += data.size
+        if (joined < size) return null
         return unit.joined().also { unit = mutableListOf(); size = 0 }
     }
 
@@ -455,6 +466,11 @@ internal object ScopeBatteries {
 /** What a scope that answers tells about itself; null when none does. */
 internal class ScopeAnswer(val battery: Int?)
 
+/** Anybody can send to our port. Only told apart where [host] is an address, as it nearly always is. */
+private fun sentBy(from: InetSocketAddress?, host: String): Boolean =
+    // Not `hostname`: that may look the name up first. As text it is "name/address:port".
+    from == null || host.any { it != '.' && !it.isDigit() } || from.toString().substringAfterLast('/').substringBeforeLast(':') == host
+
 internal suspend fun scopeAnswer(host: String, port: Int, waitMs: Long = 2_500): ScopeAnswer? {
     val talk = ScopeKind.of(port).talk() ?: return runCatchingCancellable {
         withTcp(host, port) { c -> withTimeoutOrNull(waitMs) { c.input.readByteArray(9).decodeToString() } }?.takeIf { it == "BoundaryS" }?.let { ScopeAnswer(null) }
@@ -464,8 +480,8 @@ internal suspend fun scopeAnswer(host: String, port: Int, waitMs: Long = 2_500):
         return withUdp(talk.localPort) { s ->
             val send: ScopeSend = { d, p -> s.sendBytes(d, InetSocketAddress(host, if (p == 0) port else p)) }
             val local = (s.localAddress as InetSocketAddress).port
+            var last: ScopeAnswer? = null
             withTimeoutOrNull(waitMs) {
-                var last: ScopeAnswer? = null
                 // Those that tell their battery get the time to do so.
                 val batteryPort = talk is SoulearTalk || talk is EarVisionTalk
                 var until = Long.MAX_VALUE
@@ -475,6 +491,7 @@ internal suspend fun scopeAnswer(host: String, port: Int, waitMs: Long = 2_500):
                         val g = withTimeoutOrNull(500) { s.receive() } ?: continue
                         val from = g.address as? InetSocketAddress
                         val d = g.packet.readByteArray()
+                        if (!sentBy(from, host)) continue
                         if (!talk.knows(d, from?.port ?: 0)) continue
                         talk.feed(d, from?.port ?: 0, send)
                         if (last == null) until = if (batteryPort) currentTimeMillis() + 800 else 0
@@ -484,8 +501,9 @@ internal suspend fun scopeAnswer(host: String, port: Int, waitMs: Long = 2_500):
                 } finally {
                     knocking.cancel()
                 }
-                last
-            }.also { withContext(NonCancellable) { runCatching { talk.bye(send) } } }
+            }
+            withContext(NonCancellable) { runCatching { talk.bye(send) } }
+            last
         }
     } finally {
         talk.close()
@@ -514,6 +532,7 @@ fun scopeFrames(url: String): Flow<ByteArray> = channelFlow {
                         while (true) {
                             val g = s.receive()
                             val d = g.packet.readByteArray()
+                            if (!sentBy(g.address as? InetSocketAddress, a.host)) continue
                             val from = (g.address as? InetSocketAddress)?.port ?: 0
                             lock.withLock { talk.feed(d, from, say) }.forEach { show(it) }
                         }

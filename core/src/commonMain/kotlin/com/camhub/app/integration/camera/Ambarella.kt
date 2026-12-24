@@ -33,10 +33,12 @@ internal object Ambarella {
     suspend fun answers(host: String, port: Int): Boolean = withTcp(host, port) { c -> AmbarellaSession(c).let { it.open(); it.ask(STOP); true } }
 }
 
-internal class AmbarellaSession(private val conn: TcpConnection) {
+internal class AmbarellaRefusal(code: Int) : CameraHttpException("The camera refused ($code)")
+
+internal class AmbarellaSession(private val conn: TcpConnection, recording: Boolean = false) {
     private var token = 0
     private val mutex = Mutex()
-    var recording = false
+    var recording = recording
         private set
     /** 0..100, null while it does not say. */
     var battery: Int? = null
@@ -82,14 +84,16 @@ internal class AmbarellaSession(private val conn: TcpConnection) {
             r
         } ?: throw CameraHttpException("Camera not answering")
         val value = reply.int("rval") ?: 0
-        if (value < 0) throw CameraHttpException("The camera refused ($value)")
+        if (value < 0) throw AmbarellaRefusal(value)
         reply
     }
 
     suspend fun open() { token = ask(Ambarella.START).int("param") ?: throw CameraHttpException("Unexpected answer") }
 
     suspend fun refreshBattery() {
-        ask(Ambarella.BATTERY).int("param")?.takeIf { it in 0..100 }?.let { battery = it }
+        // Refused: it does not tell, and is there all the same.
+        val r = try { ask(Ambarella.BATTERY) } catch (_: AmbarellaRefusal) { return }
+        r.int("param")?.takeIf { it in 0..100 }?.let { battery = it }
     }
 
     suspend fun startView() {
@@ -98,5 +102,9 @@ internal class AmbarellaSession(private val conn: TcpConnection) {
         ask(Ambarella.VIEW, "param" to "none_force")
     }
 
-    suspend fun record(on: Boolean) { ask(if (on) Ambarella.RECORD else Ambarella.RECORD_STOP); recording = on }
+    suspend fun record(on: Boolean) {
+        // Refuses to stop: it had stopped by itself.
+        try { ask(if (on) Ambarella.RECORD else Ambarella.RECORD_STOP) } catch (e: AmbarellaRefusal) { if (on) throw e }
+        recording = on
+    }
 }

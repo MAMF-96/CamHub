@@ -222,6 +222,7 @@ def ambarella(sk):
             elif o["token"] != token or not token: r["rval"] = -4
             elif i == 13: r.update(type="battery", param="45")
             elif i == 11: r.update(brand="SJCAM", model="SJ8 {Sim}")
+            elif i == 514 and not on: r["rval"] = -14
             elif i in (513, 514): on = i == 513
             if i not in (13,): STATE["ambarella"].append(str(i) + (" " + o["param"] if isinstance(o.get("param"), str) else ""))
             if i == 769: extra = b'{"msg_id":7,"type":"photo_taken","param":"/tmp/SD0/a.jpg"}'
@@ -339,8 +340,8 @@ def hikvision(jpeg):
             if h.startswith("Digest") and f.get("uri") == self.path and f.get("response") == md(":".join([md(f"{USER}:SimCam:{PASSWORD}"), f["nonce"], f["nc"], f["cnonce"], "auth", md(self.command + ":" + self.path)])): return True
             self.reply(b"", "text/plain", 401, ("WWW-Authenticate", 'Digest realm="SimCam", qop="auth", nonce="%x"' % int(time.time())), ("WWW-Authenticate", 'Basic realm="SimCam"')); return False
         def do_GET(self):
+            if not self.allowed(): return   # whatever is asked for, like a router
             if self.path not in (base, "/snapshot.jpg"): return self.reply(b"", "text/plain", 404)
-            if not self.allowed(): return
             if self.path == base: self.reply(b'<?xml version="1.0"?><TwoWayAudioChannelList version="2.0"><TwoWayAudioChannel version="2.0">\n<id>1</id><enabled>true</enabled><audioCompressionType>G.711ulaw</audioCompressionType></TwoWayAudioChannel></TwoWayAudioChannelList>', "application/xml")
             else: self.reply(jpeg(int(time.time() * 5)), "image/jpeg")
         def do_PUT(self):

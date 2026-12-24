@@ -262,8 +262,7 @@ class RawCameraProbe(private val o: CameraProbeOptions) : VendorCameraProbe {
             reolink && runCatchingCancellable { withTcp(host, o.reolinkPort) { Reolink.nonce(it) } }.isSuccess -> FoundCamera.of(FoundCameraKind.REOLINK, host, o.reolinkPort, "Reolink camera")
             jieli && runCatchingCancellable { Jieli.answers(host, o.jieliPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.JIELI, host, o.jieliPort, "Jieli camera")
             web && runCatchingCancellable { DoorBird.looksLike(host, o.webPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.DOORBIRD, host, o.webPort, "DoorBird")
-            // Asking for the login is an answer too.
-            web && runCatchingCancellable { Esee.answers(CameraAddress("esee://$host:${o.webPort}", o.webPort)) }.getOrElse { it is LoginRefusedException } -> FoundCamera.of(FoundCameraKind.ESEE, host, o.webPort, "EseeCloud camera")
+            web && runCatchingCancellable { Esee.looksLike(CameraAddress("esee://$host:${o.webPort}", o.webPort)) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.ESEE, host, o.webPort, "EseeCloud camera")
             else -> null
         }
     }
@@ -341,7 +340,8 @@ class AmbarellaIntegration(config: IntegrationConfig, logger: DebugLogger) : Raw
         line = CoroutineScope(currentCoroutineContext()).launch {
             runCatchingCancellable {
                 withTcp(config.host, config.port) { c ->
-                    val s = AmbarellaSession(c)
+                    // It may have gone on recording while the line was down.
+                    val s = AmbarellaSession(c, session?.recording == true)
                     try {
                         s.open()
                         model = runCatchingCancellable { s.ask(Ambarella.DEVICE_INFO) }.getOrNull()?.let { r -> listOfNotNull(r.str("brand"), r.str("model")).joinToString(" ").ifEmpty { null } }
@@ -363,7 +363,7 @@ class AmbarellaIntegration(config: IntegrationConfig, logger: DebugLogger) : Raw
         val s = session()
         RtspJpegActivity.mark(url)
         // An error here is a dead line: begin again.
-        runCatchingCancellable { s.refreshBattery() }.onFailure { line?.cancelAndJoin(); session = null; throw it }
+        runCatchingCancellable { s.refreshBattery() }.onFailure { line?.cancelAndJoin(); throw it }
         fun controls() = listOf(
             ExtraControl.Action("photo", "Photo on camera", "صورة على الكاميرا"),
             ExtraControl.Toggle("record", "Record on camera", "التسجيل على الكاميرا", session?.recording == true),

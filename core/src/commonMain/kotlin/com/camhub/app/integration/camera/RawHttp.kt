@@ -14,7 +14,7 @@ internal class RawHttpHead(val status: Int, val headers: List<Pair<String, Strin
     fun header(name: String) = headers.firstOrNull { it.first == name }?.second
 }
 
-private suspend fun TcpConnection.readHead(): RawHttpHead {
+internal suspend fun TcpConnection.readHead(): RawHttpHead {
     val sb = StringBuilder()
     while (!sb.endsWith("\r\n\r\n")) {
         if (sb.length > 8_192) throw CameraHttpException("Unexpected answer")

@@ -1,17 +1,24 @@
 package com.camhub.app
 
+import com.camhub.app.integration.camera.Ambarella
+import com.camhub.app.integration.camera.AmbarellaRefusal
+import com.camhub.app.integration.camera.AmbarellaSession
 import com.camhub.app.integration.camera.CameraAddress
 import com.camhub.app.integration.camera.EteqTalk
 import com.camhub.app.integration.camera.Esee
 import com.camhub.app.integration.camera.LoginRefusedException
 import com.camhub.app.integration.camera.ScopeSend
 import com.camhub.app.integration.camera.VideoPictures
+import com.camhub.app.integration.camera.doorBirdTalk
 import com.camhub.app.integration.camera.sendBytes
 import com.camhub.app.integration.camera.videoCodecOf
+import com.camhub.app.integration.camera.withTcp
 import com.camhub.app.integration.camera.withUdp
 import com.camhub.app.media.VideoToJpeg
 import io.ktor.network.sockets.InetSocketAddress
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -40,6 +47,23 @@ class MoreCamerasLiveTest {
 
     @Test fun scopesThatOnlyAnswer() = live {
         for (k in listOf(8800, 44506, 8032)) assertTrue(com.camhub.app.integration.camera.scopeAnswer("127.0.0.1", k) != null, "$k")
+    }
+
+    @Test fun doorBirdSaysNoToTalking() = live {
+        assertFailsWith<LoginRefusedException> { doorBirdTalk("doorbird://admin:no@127.0.0.1:8095").speak(flow { while (true) { emit(ByteArray(1_280)); delay(80) } }) }
+    }
+
+    @Test fun actionCameraRefusals() = live {
+        withTcp("127.0.0.1", 7878) { c ->
+            // Without a session everything is refused.
+            assertFailsWith<AmbarellaRefusal> { AmbarellaSession(c).ask(Ambarella.PHOTO) }
+            AmbarellaSession(c).refreshBattery()
+            val s = AmbarellaSession(c, recording = true)
+            s.open()
+            // It had stopped meanwhile.
+            s.record(false)
+            assertEquals(false, s.recording)
+        }
     }
 
     @Test fun eteqThroughLossesAndOverTheEndOfItsNumbers() = live {

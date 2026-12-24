@@ -45,6 +45,14 @@ class MoreCamerasTest {
         assertNull(trimJpeg(ByteArray(100)))
     }
 
+    /** From a broken or bad sender: dropped, and the next one is good again. */
+    @Test fun hugePicturesAreDropped() {
+        val p = ScopePieces()
+        repeat(80) { assertNull(p.add(1, it, 0, ByteArray(60_000))) }
+        assertNull(p.add(1, 0, 1, ByteArray(9)), "given up on")
+        assertContentEquals(byteArrayOf(5), p.add(2, 0, 1, byteArrayOf(5)))
+    }
+
     /** MAX-VIEW: every picture has the same number, its pieces come in any order. */
     @Test fun joyHonestPicturesWithOneNumber() = runTest {
         val talk = JoyHonestTalk()

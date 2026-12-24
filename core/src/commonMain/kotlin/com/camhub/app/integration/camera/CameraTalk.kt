@@ -3,6 +3,8 @@ package com.camhub.app.integration.camera
 import com.camhub.app.integration.camera.v720.ALaw
 import io.ktor.http.encodeURLParameter
 import io.ktor.utils.io.writeByteArray
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -78,6 +80,11 @@ internal fun doorBirdTalk(url: String) = CameraTalk { pcm ->
             ("POST /bha-api/audio-transmit.cgi?http-user=${a.user.encodeURLParameter()}&http-password=${a.password.encodeURLParameter()} HTTP/1.0\r\n" +
                 "Content-Type: audio/basic\r\nContent-Length: 9999999\r\nConnection: Keep-Alive\r\nCache-Control: no-cache\r\n\r\n").encodeToByteArray(),
         )
-        pcm.collect { c.output.writeByteArray(uLaw(it)); c.output.flush() }
+        coroutineScope {
+            // Usually it says nothing; a "no" has to be heard.
+            val answer = launch { runCatchingCancellable { c.readHead() }.getOrNull()?.ok() }
+            pcm.collect { c.output.writeByteArray(uLaw(it)); c.output.flush() }
+            answer.cancel()
+        }
     }
 }

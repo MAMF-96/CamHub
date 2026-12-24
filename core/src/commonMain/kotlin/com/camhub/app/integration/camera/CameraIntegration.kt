@@ -4,6 +4,8 @@ import com.camhub.app.debug.DebugLogger
 import com.camhub.app.integration.PollingIntegration
 import com.camhub.app.integration.deviceId
 import com.camhub.app.integration.net.TcpConnector
+import com.camhub.app.debug.LogChannel
+import com.camhub.app.debug.LogDirection
 import com.camhub.app.model.CameraProtocol
 import com.camhub.app.model.CameraStreamKind
 import com.camhub.app.model.DeviceCommand
@@ -164,7 +166,7 @@ class CameraIntegration(
         val url = withCredentials(base, config.username, config.password)
         launch {
             if (config.username.isBlank()) return@launch
-            val talk = runCatchingCancellable { hikvisionTalk(url) }.getOrNull() ?: return@launch
+            val talk = runCatchingCancellable { hikvisionTalk(url) }.onFailure { logger.log(LogChannel.HTTP, LogDirection.INFO, "${config.name}: talking not offered", it.message) }.getOrNull() ?: return@launch
             CameraTalks.register(deviceId, talk)
             try { awaitCancellation() } finally { CameraTalks.unregister(deviceId, talk) }
         }
