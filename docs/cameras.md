@@ -7,6 +7,7 @@ Add cameras with **Add camera** (or accept a discovered one on the Cameras tab).
 | IP camera (`CAMERA`) | ONVIF, RTSP, MJPEG and snapshot (JPEG) Wi-Fi cameras | 80 |
 | V720 camera (AP) (`V720`) | Naxclow V720 and A9 mini cameras in hotspot mode, experimental | 6123 (host 192.168.169.1) |
 | PV camera (LawMate) (`PV_NOVATEK`) | LawMate PV-series cameras (PV-CC10W coffee cup) | 80 (host 192.168.1.254) |
+| Z-IoT camera (AP) (`ZIOT`) | Z-IOT CAM mini cameras (X5…) in hotspot mode, experimental | 7070 (host 192.168.1.1) |
 | go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554 (Android), JPEG stills | 1984 |
 
 ## IP, ONVIF and MJPEG
@@ -50,6 +51,13 @@ The V720 integration talks to the camera's own Wi-Fi hotspot, raw TCP on `192.16
 | Wi-Fi setup | SSID 1 to 32 bytes; password empty (open) or 8 to 36 characters |
 
 Talk-back caveat: the official app picks a capability profile from the first two characters of the camera ID. IDs starting with **22** are marked as having no phone-to-camera audio, and the stock app would not try. The camera may still accept the audio, but if you hear nothing, the unit probably has no speaker. Cam Hub shows a hint for such IDs. Details: `protocols/v720-talkback.md`. Other commands: `protocols/v720-features.md`.
+
+## Z-IoT (AP mode)
+
+Join the camera's hotspot (`ZIOTA_…`), then add a Z-IoT camera and keep the default address. The app reads RTSP motion-JPEG from `rtsp://192.168.1.1:7070/webcam`: live view, photos, recording, motion and time-lapse on Android and iOS. No sound.
+
+- Never tried on a real camera. The address comes from [one user's report](https://github.com/DavidVentura/cam-reverse/issues/66); [another project](https://github.com/mauriciobc/ziot-rtp-bridge) found port 7070 open but silent on its units, so some models may not work.
+- On home Wi-Fi these cameras close the port and only talk to the maker's cloud. Not supported.
 
 ## PV Cam Viewer cameras (Novatek and HiSilicon)
 

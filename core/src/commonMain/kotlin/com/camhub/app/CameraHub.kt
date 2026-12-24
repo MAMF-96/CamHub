@@ -7,6 +7,7 @@ import com.camhub.app.integration.Integration
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraIntegration
 import com.camhub.app.integration.camera.Go2RtcIntegration
+import com.camhub.app.integration.camera.ZiotIntegration
 import com.camhub.app.integration.camera.pv.PvIntegration
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.integration.camera.v720.V720Integration
@@ -106,6 +107,7 @@ class CameraHub(
         IntegrationKind.CAMERA -> CameraIntegration(c, logger, http)
         IntegrationKind.V720 -> V720Integration(c, logger)
         IntegrationKind.PV_NOVATEK -> PvIntegration(c, logger, http)
+        IntegrationKind.ZIOT -> ZiotIntegration(c, logger)
         IntegrationKind.GO2RTC -> Go2RtcIntegration(c, logger, http)
     }
 

@@ -181,6 +181,14 @@ class DeviceSmokeTest {
         screenshot("pv_controls")
         tap { find(By.desc("Back"), "Back") }
 
+        addCamera("Z-IoT camera (AP)", "Mini") { text("Join camera Wi-Fi") }
+        tap { text("Mini", 40_000) }
+        text("Fullscreen")
+        tap { startsWith("Photo") }
+        startsWith("Photo saved")
+        screenshot("ziot_camera")
+        tap { find(By.desc("Back"), "Back") }
+
         tap { text("Media") }
         Thread.sleep(2_000)
         screenshot("media")

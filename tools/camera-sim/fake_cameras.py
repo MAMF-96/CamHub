@@ -10,6 +10,7 @@ Simulates (TCP/UDP servers bind 127.0.0.1 except WS-Discovery, which listens on 
   - ESP32-CAM (CameraWebServer): /status, /control, /capture on TCP :8090, /stream on :8091.
   - "IP Webcam" Android app on TCP :8092: /video, /shot.jpg, /status.json, torch / front camera / night vision / focus.
   - go2rtc server on TCP :1984: /api/streams and /api/frame.jpeg, streams "porch" and "Back yard" (no RTSP).
+  - Z-IoT camera (hotspot mode): one viewer at a time (a second connection ends the first), RTSP motion-JPEG at /webcam, over the connection on TCP :7070, only over UDP on :7071.
   GET /sim/state on :8090, :8092 and :1984 is a sim-only hook that reports state and commands.
 
 Requires only the python3 standard library. Pillow is optional: if it is installed, snapshots are drawn
@@ -643,6 +644,87 @@ class Go2Rtc(Small):
         if u.path != "/api/frame.jpeg" or src not in GO2RTC_STREAMS: return self.missing()
         self.note("go2rtc")
         self.send(frame("go2rtc " + src, int(time.time()), 320, 180, (30, 30, 110) if src == "porch" else (100, 80, 20)), "image/jpeg")
+
+# ---- Z-IoT camera (Taixin TXW817) on its hotspot: rtsp://192.168.1.1:7070/webcam, RTP/JPEG (RFC 2435) with restart headers
+def ziot_packets(n, seq):
+    """One 320x240 picture as RTP packets: type 0x41 (4:2:0 + restart markers), Q 255 = tables in the first packet."""
+    img = Image.new("RGB", (320, 240), (200, 30, 30) if n % 20 < 10 else (30, 30, 200))
+    ImageDraw.Draw(img).text((8, 8), "ZIOT %d" % n, fill="white")
+    buf = io.BytesIO(); img.save(buf, "JPEG", quality=70, subsampling=2, restart_marker_blocks=40)
+    j, at, quant, scan = buf.getvalue(), 2, b"", b""
+    while not scan:
+        marker, size = j[at + 1], struct.unpack(">H", j[at + 2:at + 4])[0]
+        body = j[at + 4:at + 2 + size]
+        if marker == 0xDB:
+            while body: quant += body[1:65]; body = body[65:]
+        at += 2 + size
+        if marker == 0xDA: scan = j[at:]
+    out = []
+    for off in range(0, len(scan), 1200):
+        part = scan[off:off + 1200]
+        head = struct.pack(">I", off) + bytes([0x41, 255, 320 // 8, 240 // 8]) + struct.pack(">HH", 40, 0xFFFF)
+        if off == 0: head += struct.pack(">BBH", 0, 0, len(quant)) + quant
+        last = 0x80 if off + 1200 >= len(scan) else 0
+        out.append(struct.pack(">BBHII", 0x80, last | 26, (seq + len(out)) & 0xFFFF, n * 11250 & 0xFFFFFFFF, 0x00000001) + head + part)
+    return out
+
+def ziot_client(sk, udp_only):
+    lock, state, f = threading.Lock(), {"play": False, "udp": None}, sk.makefile("rb")
+    def push():
+        out = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); n = seq = 0
+        while state["play"]:
+            try:
+                for p in ziot_packets(n, seq):
+                    seq += 1
+                    if state["udp"]: out.sendto(p, state["udp"])
+                    else:
+                        with lock: sk.sendall(b"$\0" + struct.pack(">H", len(p)) + p)
+            except OSError: break
+            n += 1; time.sleep(0.125)
+        out.close()
+    try:
+        while True:
+            line = f.readline().decode()
+            if not line: return
+            if not line.strip(): continue
+            method, url, _ = line.split(); h = {}
+            while True:
+                l = f.readline().decode().strip()
+                if not l: break
+                k, v = l.split(":", 1); h[k.lower()] = v.strip()
+            code, extra, body = "200 OK", "", ""
+            if urlparse(url).path.rstrip("/") not in ("/webcam", "/webcam/track1"): code = "404 Not Found"
+            elif method == "DESCRIBE":
+                body = "v=0\r\no=- 0 0 IN IP4 127.0.0.1\r\ns=webcam\r\nt=0 0\r\na=control:*\r\nm=video 0 RTP/AVP 26\r\na=control:track1\r\nm=audio 0 RTP/AVP 0\r\na=control:track2\r\n"
+                extra = "Content-Type: application/sdp\r\nContent-Base: %s/\r\nContent-Length: %d\r\n" % (url.rstrip("/"), len(body))
+            elif method == "SETUP":
+                t = h.get("transport", "")
+                if "interleaved" in t:
+                    if udp_only: return   # hangs up, like a camera that cannot do this
+                    else: extra = "Transport: %s\r\nSession: 1234;timeout=60\r\n" % t
+                else:
+                    state["udp"] = (sk.getpeername()[0], int(re.search(r"client_port=(\d+)", t).group(1)))
+                    extra = "Transport: %s\r\nSession: 1234\r\n" % t
+            elif h.get("session") != "1234" and method != "OPTIONS": code = "454 Session Not Found"
+            with lock: sk.sendall(("RTSP/1.0 %s\r\nCSeq: %s\r\n%s\r\n%s" % (code, h.get("cseq"), extra, body)).encode())
+            if method == "PLAY" and code == "200 OK" and not state["play"]:
+                state["play"] = True; threading.Thread(target=push, daemon=True).start()
+            if method == "TEARDOWN": return
+    except (OSError, ValueError): pass
+    finally: state["play"] = False; sk.close()
+
+def ziot_server(port, udp_only):
+    try:
+        srv = socket.create_server(("127.0.0.1", port))
+        print("ziot sim on", port, flush=True); sk = socket.socket()
+        while True:
+            new, _ = srv.accept()
+            try: sk.shutdown(socket.SHUT_RDWR)
+            except OSError: pass
+            sk = new
+            threading.Thread(target=ziot_client, args=(sk, udp_only), daemon=True).start()
+    except OSError as e: print("ziot sim on", port, "disabled:", e, flush=True)
+for port, udp_only in ((7070, False), (7071, True)): threading.Thread(target=ziot_server, args=(port, udp_only), daemon=True).start()
 
 for port, handler in ((8090, Esp32Web), (8091, Esp32Stream), (8092, IpWebcam), (1984, Go2Rtc)):
     try:

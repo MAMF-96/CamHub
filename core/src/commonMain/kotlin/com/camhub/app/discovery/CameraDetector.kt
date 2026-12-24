@@ -2,6 +2,7 @@ package com.camhub.app.discovery
 
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraPaths
+import com.camhub.app.integration.camera.ZiotCameraProbe
 import com.camhub.app.integration.camera.discoverOnvifCameras
 import com.camhub.app.integration.camera.fetchSnapshot
 import com.camhub.app.integration.camera.looksLikeMjpeg
@@ -14,6 +15,7 @@ import com.camhub.app.integration.camera.v720.V720
 import com.camhub.app.integration.camera.v720.V720Messages
 import com.camhub.app.integration.camera.v720.V720StreamDecoder
 import com.camhub.app.integration.net.TcpConnector
+import com.camhub.app.model.IntegrationKind
 import com.camhub.app.platform.localIpv4
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.readAvailable
@@ -52,6 +54,8 @@ data class CameraProbeOptions(
     val pvPort: Int = Nvt.HTTP_PORT,
     /** PV cameras in AP mode live here (Novatek 192.168.1.254, HiSilicon 192.168.0.1); probed even off the phone's subnet. */
     val pvGateways: List<String> = listOf(Nvt.DEFAULT_HOST, Hisi.DEFAULT_HOST),
+    /** RTSP port of Z-IoT cameras on their hotspot (192.168.1.1, always on the phone's subnet then). */
+    val ziotPort: Int = IntegrationKind.ZIOT.defaultPort,
     val onvif: Boolean = true,
     val onvifTimeoutMs: Long = 3_000,
     val tcpTimeoutMs: Long = 700,
@@ -98,7 +102,9 @@ class LanCameraDetector(
     private val options: CameraProbeOptions = CameraProbeOptions(),
     private val localIp: () -> String? = ::localIpv4,
     private val configuredHosts: () -> Collection<String> = { emptyList() },
-    private val vendorProbes: List<VendorCameraProbe> = listOf(PvCameraProbe(http, options.pvPort, options.httpTimeoutMs.coerceAtLeast(2_000))),
+    private val vendorProbes: List<VendorCameraProbe> = listOf(
+        PvCameraProbe(http, options.pvPort, options.httpTimeoutMs.coerceAtLeast(2_000)), ZiotCameraProbe(options.ziotPort, options.tcpTimeoutMs),
+    ),
 ) : CameraDetector {
 
     override fun detect(): Flow<FoundCamera> = channelFlow {

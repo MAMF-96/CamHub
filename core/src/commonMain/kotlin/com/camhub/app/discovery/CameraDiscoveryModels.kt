@@ -19,6 +19,7 @@ enum class FoundCameraKind(val label: String, val priority: Int) {
     /** LawMate PV / Novatek (`cmd=3012` firmware string names a known model). Its own family, like V720. */
     PV("PV/LawMate", 7),
     V720("V720", 6),
+    ZIOT("Z-IoT", 8),
 }
 
 /** A camera seen on the network that is not (yet) one of the user's integrations. */
@@ -41,6 +42,7 @@ data class FoundCamera(
         get() = when {
             isV720 -> LanScanner.address(IntegrationKind.V720, LanScanner.targetOf(host, port, null))
             isPv -> LanScanner.address(IntegrationKind.PV_NOVATEK, LanScanner.targetOf(host, port, null))
+            kind == FoundCameraKind.ZIOT -> LanScanner.address(IntegrationKind.ZIOT, LanScanner.targetOf(host, port, null))
             // RTSP-only cameras keep the integration's default (HTTP) port: the camera integration finds RTSP on 554 itself.
             else -> LanScanner.address(IntegrationKind.CAMERA, LanScanner.targetOf(host, if (kind == FoundCameraKind.RTSP) null else port, path))
         }
@@ -49,6 +51,7 @@ data class FoundCamera(
         fun idOf(kind: FoundCameraKind, host: String) = when (kind) {
             FoundCameraKind.V720 -> "v720://"
             FoundCameraKind.PV -> "pv://"
+            FoundCameraKind.ZIOT -> "ziot://"
             else -> "camera://"
         } + host
         fun of(kind: FoundCameraKind, host: String, port: Int, label: String, detail: String = kind.label, path: String? = null) =
@@ -75,6 +78,7 @@ fun isAlreadyAdded(c: FoundCamera, integrations: List<IntegrationConfig>): Boole
     it.host.equals(c.host, ignoreCase = true) && it.kind == when {
         c.isV720 -> IntegrationKind.V720
         c.isPv -> IntegrationKind.PV_NOVATEK
+        c.kind == FoundCameraKind.ZIOT -> IntegrationKind.ZIOT
         else -> IntegrationKind.CAMERA
     }
 }

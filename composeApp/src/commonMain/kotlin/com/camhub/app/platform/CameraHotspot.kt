@@ -15,6 +15,8 @@ expect object CameraHotspot {
 
 /** Every V720 / A9 camera names its hotspot `Nax_<ID>`. */
 const val V720_HOTSPOT_PREFIX = "Nax_"
+/** Z-IoT cameras: `ZIOTA_<ID>`. */
+const val ZIOT_HOTSPOT_PREFIX = "ZIOT"
 
 /** Keeps the app working while it is not on screen, where the platform allows it (Android foreground service). */
 expect val backgroundWatchSupported: Boolean

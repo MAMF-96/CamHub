@@ -1,0 +1,217 @@
+package com.camhub.app.integration.camera
+
+import com.camhub.app.integration.net.TcpConnection
+import com.camhub.app.integration.net.TcpConnector
+import com.camhub.app.platform.currentTimeMillis
+import io.ktor.network.selector.SelectorManager
+import io.ktor.network.sockets.BoundDatagramSocket
+import io.ktor.network.sockets.InetSocketAddress
+import io.ktor.network.sockets.aSocket
+import io.ktor.utils.io.readByte
+import io.ktor.utils.io.readByteArray
+import io.ktor.utils.io.readUTF8Line
+import io.ktor.utils.io.writeByteArray
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.io.readByteArray
+import kotlin.random.Random
+
+/** The video track of an RTSP answer (SDP). */
+internal data class RtspVideo(val payloadType: Int, val isJpeg: Boolean, val control: String?)
+
+internal fun parseSdpVideo(sdp: String): RtspVideo? {
+    val lines = sdp.lines().map(String::trim)
+    val start = lines.indexOfFirst { it.startsWith("m=video") }.takeIf { it >= 0 } ?: return null
+    val media = lines.drop(start + 1).takeWhile { !it.startsWith("m=") }
+    val type = lines[start].split(' ').getOrNull(3)?.toIntOrNull() ?: return null
+    val codec = media.firstOrNull { it.startsWith("a=rtpmap:$type ") }?.substringAfter(' ')?.substringBefore('/')
+    return RtspVideo(type, codec?.equals("JPEG", ignoreCase = true) ?: (type == 26), media.firstOrNull { it.startsWith("a=control:") }?.substringAfter(':')?.trim())
+}
+
+internal fun rtspControlUrl(base: String, control: String?): String = when {
+    control.isNullOrEmpty() || control == "*" -> base
+    control.startsWith("rtsp://", ignoreCase = true) -> control
+    else -> base.trimEnd('/') + "/" + control.trimStart('/')
+}
+
+private class RtspReply(val status: Int, val headers: Map<String, String>, val body: String)
+/** The camera takes the request but sends no picture this way. */
+private class NoPictureException : Exception("The camera sends no picture")
+
+/** One RTSP connection. Without a login: the cameras this is for have none. */
+private class RtspSession(private val conn: TcpConnection, private val url: String) {
+    private val writeLock = Mutex()
+    private var cseq = 0
+    private var session: String? = null
+
+    suspend fun send(method: String, target: String = url, vararg headers: String) = writeLock.withLock {
+        val lines = listOf("$method $target RTSP/1.0", "CSeq: ${++cseq}", "User-Agent: CamHub") + listOfNotNull(session?.let { "Session: $it" }) + headers
+        conn.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n").encodeToByteArray())
+        conn.output.flush()
+    }
+
+    /** Reads up to the next answer; media that arrives in between on the same connection goes to [onMedia]. */
+    suspend fun read(onMedia: suspend (channel: Int, packet: ByteArray) -> Unit = { _, _ -> }): RtspReply {
+        val input = conn.input
+        while (true) {
+            val first = input.readByte().toInt()
+            if (first == '$'.code) {
+                val channel = input.readByte().toInt() and 0xFF
+                val length = input.readByteArray(2).let { ((it[0].toInt() and 0xFF) shl 8) or (it[1].toInt() and 0xFF) }
+                onMedia(channel, input.readByteArray(length))
+                continue
+            }
+            if (first == '\r'.code || first == '\n'.code) continue
+            suspend fun line() = input.readUTF8Line(8 * 1024) ?: throw CameraHttpException("Stream ended")
+            val status = (first.toChar() + line()).split(' ').getOrNull(1)?.toIntOrNull()
+            val headers = buildMap {
+                while (size < 64) { val l = line(); if (l.isEmpty()) break; put(l.substringBefore(':').trim().lowercase(), l.substringAfter(':').trim()) }
+            }
+            val length = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, 64 * 1024)
+            val body = input.readByteArray(length).decodeToString()
+            headers["session"]?.let { session = it.substringBefore(';').trim() }
+            return RtspReply(status ?: throw CameraHttpException("Not an RTSP camera"), headers, body)
+        }
+    }
+
+    suspend fun request(method: String, target: String = url, vararg headers: String): RtspReply =
+        withTimeoutOrNull(5_000) { send(method, target, *headers); read() } ?: throw CameraHttpException("Camera did not answer")
+
+    suspend fun describe(): Pair<RtspVideo, String> {
+        val r = request("DESCRIBE", url, "Accept: application/sdp")
+        if (r.status == 401) throw CameraHttpException("The camera asks for a password")
+        if (r.status != 200) throw CameraHttpException("Camera answered RTSP ${r.status}")
+        return (parseSdpVideo(r.body) ?: throw CameraHttpException("The camera offers no video")) to
+            (r.headers["content-base"] ?: r.headers["content-location"] ?: url)
+    }
+}
+
+private suspend fun <T> withRtsp(url: String, block: suspend (RtspSession) -> T): T {
+    val (host, port) = hostPortOf(url) ?: throw CameraHttpException("Bad address")
+    val connector = TcpConnector()
+    try {
+        val conn = withTimeoutOrNull(4_000) { connector.connect(host, port) } ?: throw CameraHttpException("Camera not answering")
+        try { return block(RtspSession(conn, url)) } finally { conn.close() }
+    } finally {
+        connector.close()
+    }
+}
+
+internal suspend fun rtspVideo(url: String): RtspVideo = withRtsp(url) { it.describe().first }
+
+/** When a stream of this address last connected or gave a picture: meanwhile nobody needs to disturb a one-client camera with a health check. */
+internal object RtspJpegActivity {
+    private val last = MutableStateFlow<Map<String, Long>>(emptyMap())
+    fun mark(url: String) = last.update { it + (url to currentTimeMillis()) }
+    fun isActive(url: String) = last.value[url]?.let { currentTimeMillis() - it < 15_000 } == true
+}
+
+/** Addresses that stayed dark over TCP but worked over UDP: go there directly next time. */
+private val udpOnly = MutableStateFlow<Set<String>>(emptySet())
+
+/**
+ * Live JPEG pictures from an RTSP camera whose video is motion-JPEG, which the platform players cannot show.
+ * Media comes through the RTSP connection; if the camera refuses that or sends nothing, over UDP.
+ */
+fun rtspJpegFrames(url: String): Flow<ByteArray> = channelFlow {
+    val emit: suspend (ByteArray) -> Unit = { RtspJpegActivity.mark(url); send(it) }
+    if (url !in udpOnly.value) try {
+        play(url, udp = false, emit)
+    } catch (_: NoPictureException) {
+        // Fall through to UDP.
+    }
+    try {
+        play(url, udp = true) { if (url !in udpOnly.value) udpOnly.update { s -> s + url }; emit(it) }
+    } catch (e: NoPictureException) {
+        // Another camera on the same address, perhaps: start over with TCP.
+        udpOnly.update { it - url }
+        throw e
+    }
+}
+
+private suspend fun play(url: String, udp: Boolean, emit: suspend (ByteArray) -> Unit): Unit = withRtsp(url) { rtsp ->
+    val (video, base) = rtsp.describe()
+    RtspJpegActivity.mark(url)
+    if (!video.isJpeg) throw CameraHttpException("The camera's video is not JPEG")
+    val track = rtspControlUrl(base, video.control)
+    val pictures = RtpJpegAssembler(video.payloadType)
+    var lastPicture = 0L
+    suspend fun media(packet: ByteArray) { pictures.feed(packet)?.let { lastPicture = currentTimeMillis(); emit(it) } }
+
+    if (!udp) try {
+        val setup = rtsp.request("SETUP", track, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1")
+        val channel = setup.headers["transport"]?.let { Regex("interleaved=(\\d+)").find(it) }?.groupValues?.get(1)?.toIntOrNull()
+        if (setup.status != 200 || channel == null) throw NoPictureException()
+        playing(rtsp, base, { lastPicture }) { while (true) rtsp.read { ch, packet -> if (ch == channel) media(packet) }.also(::requireOk) }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        // Refused, silent or hung up before the first picture: worth a try over UDP.
+        throw if (lastPicture == 0L) NoPictureException() else e
+    } else {
+        val selector = SelectorManager(Dispatchers.IO)
+        try {
+            val (rtp, rtcp) = udpPair(selector)
+            rtp.use { rtcp.use {
+                val port = (rtp.localAddress as InetSocketAddress).port
+                requireOk(rtsp.request("SETUP", track, "Transport: RTP/AVP;unicast;client_port=$port-${port + 1}"))
+                playing(rtsp, base, { lastPicture }) {
+                    launch { while (true) requireOk(rtsp.read()) }
+                    while (true) media(rtp.receive().packet.readByteArray())
+                }
+            } }
+        } finally {
+            selector.close()
+        }
+    }
+}
+
+private fun requireOk(r: RtspReply) {
+    // Keep-alives may be answered "not implemented": only a lost session matters.
+    if (r.status == 454) throw CameraHttpException("Stream ended")
+}
+
+/** Starts playing and runs [receive] with keep-alives, until pictures stop. */
+private suspend fun playing(rtsp: RtspSession, base: String, lastPicture: () -> Long, receive: suspend CoroutineScope.() -> Unit): Unit = try { coroutineScope {
+    rtsp.send("PLAY", base, "Range: npt=0.000-")
+    val started = currentTimeMillis()
+    launch {
+        var ticks = 0
+        while (true) {
+            delay(1_000)
+            val last = lastPicture()
+            if (last == 0L && currentTimeMillis() - started > 6_000) throw NoPictureException()
+            if (last != 0L && currentTimeMillis() - last > 10_000) throw CameraHttpException("The picture stopped")
+            if (++ticks % 20 == 0) rtsp.send("OPTIONS", base)
+        }
+    }
+    receive()
+} } finally {
+    // A camera that serves one viewer must not keep the place for us.
+    withContext(NonCancellable) { withTimeoutOrNull(500) { runCatching { rtsp.send("TEARDOWN", base) } } }
+}
+
+/** RTP wants an even port with its control port right above. */
+private suspend fun udpPair(selector: SelectorManager): Pair<BoundDatagramSocket, BoundDatagramSocket> {
+    repeat(20) {
+        val port = Random.nextInt(10_000, 30_000) * 2
+        val rtp = runCatchingCancellable { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", port)) }.getOrNull() ?: return@repeat
+        runCatchingCancellable { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", port + 1)) }.onSuccess { return rtp to it }
+        rtp.close()
+    }
+    throw CameraHttpException("No free network port")
+}

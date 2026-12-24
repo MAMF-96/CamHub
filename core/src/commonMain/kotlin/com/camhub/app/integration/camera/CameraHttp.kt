@@ -122,8 +122,9 @@ internal suspend fun fetchText(http: HttpClient, url: String, credentialHost: St
 /**
  * Live JPEG frames from an MJPEG (`multipart/x-mixed-replace`) stream. Cold: the HTTP request
  * opens on collect and closes when the collector is cancelled (e.g. leaving composition).
+ * An `rtsp://` address is motion-JPEG over RTSP, see [rtspJpegFrames].
  */
-fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): Flow<ByteArray> = channelFlow {
+fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): Flow<ByteArray> = if (url.startsWith("rtsp://")) rtspJpegFrames(url) else channelFlow {
     authenticatedGet(
         http, url, credentialHost,
         {

@@ -10,6 +10,7 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | ESP32-CAM, "IP Webcam" Android app | as IP cameras, plus light, picture and lens controls |
 | go2rtc / Frigate server | all its cameras at once |
 | V720 / A9 mini cameras (Naxclow) | join the camera's own `Nax_…` hotspot |
+| Z-IoT mini cameras (Z-IOT CAM app, X5…) | join the camera's own `ZIOT…` hotspot |
 | LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
 
 - Live grid, full camera page with zoom, photos, video recording, media library
@@ -35,7 +36,7 @@ Every push also builds the APK and an unsigned `.ipa` (Actions tab, Artifacts).
 ## Test
 
 ```bash
-python3 tools/camera-sim/fake_cameras.py &   # simulated IP, V720, PV, ESP32, IP Webcam and go2rtc cameras on localhost
+python3 tools/camera-sim/fake_cameras.py &   # simulated IP, V720, PV, Z-IoT, ESP32, IP Webcam and go2rtc cameras on localhost
 CAMERA_SIM_LIVE=1 ./gradlew :core:testDebugUnitTest :composeApp:testDebugUnitTest
 ./gradlew :composeApp:connectedDebugAndroidTest   # uses the app on a running emulator, with the same simulator
 ```

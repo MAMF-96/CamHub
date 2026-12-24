@@ -3,6 +3,7 @@ package com.camhub.app.ui.settings
 import com.camhub.app.ui.components.PillStyle
 import com.camhub.app.ui.components.PillButton
 import com.camhub.app.platform.V720_HOTSPOT_PREFIX
+import com.camhub.app.platform.ZIOT_HOTSPOT_PREFIX
 import com.camhub.app.platform.HotspotState
 import com.camhub.app.platform.CameraHotspot
 import androidx.compose.runtime.collectAsState
@@ -69,7 +70,15 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.CAMERA -> "كاميرات Wi-Fi تدعم ONVIF أو RTSP أو MJPEG أو اللقطات"
     IntegrationKind.V720 -> "كاميرات A9 / Naxclow الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.PV_NOVATEK -> "كاميرات LawMate PV (تطبيق PV Cam Viewer، مثل كوب القهوة PV-CC10W) عبر شبكة Wi-Fi الخاصة بها"
+    IntegrationKind.ZIOT -> "كاميرات تطبيق Z-IOT CAM الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.GO2RTC -> "كل كاميرات خادم go2rtc أو Frigate دفعة واحدة"
+}
+
+/** Start of the Wi-Fi name of cameras that are reached on their own hotspot. */
+private val IntegrationKind.hotspotPrefix: String? get() = when (this) {
+    IntegrationKind.V720 -> V720_HOTSPOT_PREFIX
+    IntegrationKind.ZIOT -> ZIOT_HOTSPOT_PREFIX
+    else -> null
 }
 
 /** "Add camera": pick a camera kind, then fill in its form. */
@@ -140,7 +149,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
                 Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                if (st.config.kind == IntegrationKind.V720 && st.health is IntegrationHealth.Failed && CameraHotspot.supported) HotspotButton(arabic, st.config.password)
+                st.config.kind.hotspotPrefix?.let { if (st.health is IntegrationHealth.Failed && CameraHotspot.supported) HotspotButton(arabic, it, st.config.password) }
             }
             Switch(
                 checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
@@ -190,6 +199,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
                             IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
                                 else "Join this device's Wi-Fi to the camera's network (password 88888888 by default), then add. Default address 192.168.1.254, port 80, no username or password. Live view (Android only), record & photo onto the camera's SD card, SD browser and downloads. Detects Novatek models (33, incl. PV-CC10W) and HiSilicon models (PV-WT20W, PW-350 on 192.168.0.1) automatically. iCatch models (PV-1000AHD, PV-DY40UW, UHD-300W…) and the older 192.168.100.x P2P models use closed native SDKs and aren't supported."
+                            IntegrationKind.ZIOT -> if (arabic) "شغّل الكاميرا واربط Wi-Fi لهذا الجهاز بنقطة اتصالها (اسمها يبدأ بـ ZIOT)، ثم أضِفها. العنوان الافتراضي 192.168.1.1 والمنفذ 7070. ميزة تجريبية: فيديو بلا صوت. إن كانت الكاميرا مربوطة بشبكة المنزل فأعد ضبطها أولاً: هناك لا تتصل إلا بخادم الشركة."
+                                else "Switch the camera on, connect this device's Wi-Fi to its hotspot (name starts with ZIOT), then add. Default address 192.168.1.1, port 7070. Experimental: video without sound. If the camera was put on your home Wi-Fi, reset it first: there it only talks to its maker's cloud."
                             IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554 (أندرويد)، ولقطات على iOS. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
                                 else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554 (Android), snapshots on iOS. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },
@@ -213,6 +224,7 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                     }
                     if (k == IntegrationKind.CAMERA) CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     if (k == IntegrationKind.V720) V720Fields(arabic, v720Id, { v720Id = it }, pass) { pass = it }
+                    if (k == IntegrationKind.ZIOT) HotspotFields(arabic, ZIOT_HOTSPOT_PREFIX, pass) { pass = it }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") }
@@ -271,12 +283,7 @@ private fun CameraFields(
 
 @Composable
 private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -> Unit, password: String, onPassword: (String) -> Unit) {
-    if (CameraHotspot.supported) {
-        HotspotButton(arabic, password)
-        OutlinedTextField(password, onPassword, singleLine = true, modifier = Modifier.fillMaxWidth(),
-            label = { Text(if (arabic) "كلمة مرور نقطة الاتصال (إن وُجدت)" else "Hotspot password (if it has one)") },
-            visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
-    }
+    HotspotFields(arabic, V720_HOTSPOT_PREFIX, password, onPassword)
     OutlinedTextField(
         deviceId, onDeviceId, singleLine = true, modifier = Modifier.fillMaxWidth(),
         label = { Text(if (arabic) "معرّف الكاميرا (اختياري)" else "Camera ID (optional)") },
@@ -295,15 +302,24 @@ private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -
     )
 }
 
+@Composable
+private fun HotspotFields(arabic: Boolean, ssidPrefix: String, password: String, onPassword: (String) -> Unit) {
+    if (!CameraHotspot.supported) return
+    HotspotButton(arabic, ssidPrefix, password)
+    OutlinedTextField(password, onPassword, singleLine = true, modifier = Modifier.fillMaxWidth(),
+        label = { Text(if (arabic) "كلمة مرور نقطة الاتصال (إن وُجدت)" else "Hotspot password (if it has one)") },
+        visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+}
+
 /** Joins the camera's own Wi-Fi without a trip to the phone's settings. */
 @Composable
-private fun HotspotButton(arabic: Boolean, password: String) {
+private fun HotspotButton(arabic: Boolean, ssidPrefix: String, password: String) {
     val state by CameraHotspot.state.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         if (state == HotspotState.JOINED) TextButton(onClick = { CameraHotspot.leave() }) { Text(if (arabic) "اترك شبكة الكاميرا" else "Leave camera Wi-Fi") }
         else PillButton(
             if (state == HotspotState.JOINING) (if (arabic) "جارٍ الاتصال…" else "Joining…") else if (arabic) "اتصل بشبكة الكاميرا" else "Join camera Wi-Fi",
-            onClick = { CameraHotspot.join(V720_HOTSPOT_PREFIX, password) }, enabled = state != HotspotState.JOINING, icon = Lucide.Radar, style = PillStyle.Outline,
+            onClick = { CameraHotspot.join(ssidPrefix, password) }, enabled = state != HotspotState.JOINING, icon = Lucide.Radar, style = PillStyle.Outline,
         )
         when (state) {
             HotspotState.JOINED -> if (arabic) "متصل بشبكة الكاميرا." else "Connected to the camera's Wi-Fi."

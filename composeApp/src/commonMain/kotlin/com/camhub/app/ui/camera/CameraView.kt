@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.camhub.app.integration.camera.fetchSnapshot
+import com.camhub.app.integration.camera.CameraFrame
+import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.integration.camera.mjpegFrames
 import com.camhub.app.integration.camera.pv.PvCameras
 import com.camhub.app.model.CameraStreamKind
@@ -115,7 +117,7 @@ fun CameraThumbnail(device: SmartDevice, modifier: Modifier = Modifier, refreshM
             // A card must not keep a V720 camera streaming (it streams while anyone collects): static icon.
             device.streamKind == CameraStreamKind.V720 -> Icon(Icons.Rounded.Videocam, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(32.dp))
             snap != null -> SnapshotView(snap, refreshMs, Modifier.fillMaxSize(), ContentScale.Crop, quiet = true, credentialHost = device.ipAddress)
-            stream != null && device.streamKind == CameraStreamKind.MJPEG -> MjpegGrabView(stream, refreshMs, Modifier.fillMaxSize(), device.ipAddress)
+            stream != null && device.streamKind == CameraStreamKind.MJPEG -> MjpegGrabView(device, stream, refreshMs, Modifier.fillMaxSize())
             stream != null -> Icon(Icons.Rounded.Videocam, null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(32.dp))
             else -> Icon(Icons.Rounded.VideocamOff, null, tint = Color.White.copy(alpha = 0.5f))
         }
@@ -167,14 +169,15 @@ fun MjpegView(url: String, modifier: Modifier = Modifier, contentScale: ContentS
 
 /** Grabs a single MJPEG frame every [refreshMs] (cheap thumbnail for cameras without a snapshot URL). */
 @Composable
-private fun MjpegGrabView(url: String, refreshMs: Long, modifier: Modifier, credentialHost: String?) {
+private fun MjpegGrabView(device: SmartDevice, url: String, refreshMs: Long, modifier: Modifier) {
     val http = LocalCameraHttpClient.current
     val started = rememberIsStarted()
     var frame by remember(url) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url, started) {
         if (!started) return@LaunchedEffect
         while (isActive) {
-            try { decodeJpeg(mjpegFrames(http, url, credentialHost).first())?.let { frame = it } } catch (e: CancellationException) { throw e } catch (_: Throwable) {}
+            // Shared with a running view or recording: small cameras serve one client.
+            (CameraFrames.of(http, device, CameraStreamKind.MJPEG).first() as? CameraFrame.Picture)?.let { p -> decodeJpeg(p.jpeg)?.let { frame = it } }
             delay(refreshMs)
         }
     }

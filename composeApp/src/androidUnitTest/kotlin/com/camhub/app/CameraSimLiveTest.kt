@@ -18,7 +18,11 @@ import com.camhub.app.integration.camera.PtzCameras
 import com.camhub.app.integration.camera.discoverOnvifCameras
 import com.camhub.app.integration.camera.fetchSnapshot
 import com.camhub.app.integration.camera.isJpeg
+import com.camhub.app.integration.camera.CameraFrame
+import com.camhub.app.integration.camera.CameraFrames
+import com.camhub.app.integration.camera.ZiotCameraProbe
 import com.camhub.app.integration.camera.mjpegFrames
+import com.camhub.app.integration.net.TcpConnector
 import com.camhub.app.integration.camera.pv.HisiClient
 import com.camhub.app.integration.camera.pv.NovatekClient
 import com.camhub.app.integration.camera.pv.NvtEventType
@@ -144,6 +148,35 @@ class CameraSimLiveTest {
                 phoneExtras.set("focus")
                 state(8092).let { s -> listOf("torch", "ffc", "night_vision", "focus").forEach { assertEquals("on", s.getValue(it).jsonPrimitive.content, it) } }
                 assertTrue((phoneExtras.controls.value.first { it.key == "torch" } as ExtraControl.Toggle).on)
+
+                // Z-IoT: motion-JPEG over RTSP, through the connection (7070) and over UDP (7071, refuses the first way).
+                for (port in listOf(7070, 7071)) {
+                    val ziot = camera(IntegrationKind.ZIOT, "Ziot $port", port)
+                    assertEquals("rtsp://127.0.0.1:$port/webcam", ziot.streamUrl)
+                    assertEquals(CameraStreamKind.MJPEG, ziot.streamKind)
+                    val pictures = withTimeout(20_000) { mjpegFrames(http, ziot.streamUrl!!).take(12).toList() }.map { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    assertTrue(pictures.all { it.width == 320 && it.height == 240 }, "Z-IoT size")
+                    // Red or blue all the way down: headers and restart markers were rebuilt right.
+                    pictures.forEach { b ->
+                        for (y in listOf(40, 120, 235)) b.getPixel(300, y).let { c ->
+                            val (r, bl) = android.graphics.Color.red(c) to android.graphics.Color.blue(c)
+                            assertTrue(maxOf(r, bl) in 180..220 && minOf(r, bl) in 10..50, "Z-IoT colour $r $bl")
+                        }
+                    }
+                }
+                // One viewer only: neither the health check (every 10 s) nor a scan may cut a running stream.
+                val watched = hub.cameras.value.first { it.name == "Ziot 7070" }
+                var problems = 0; var shown = 0
+                val watching = scope.launch { CameraFrames.of(http, watched, CameraStreamKind.MJPEG).collect { if (it is CameraFrame.Problem) problems++ else shown++ } }
+                delay(4_000)
+                val connector = TcpConnector()
+                assertEquals(null, ZiotCameraProbe().probe("127.0.0.1", connector)); connector.close()
+                delay(10_000)
+                watching.cancel()
+                assertTrue(problems == 0 && shown > 60, "Z-IoT stream left alone: $shown pictures, $problems problems")
+                delay(16_000) // no longer counts as playing
+
+                assertEquals("ziot://127.0.0.1", TcpConnector().let { c -> try { ZiotCameraProbe().probe("127.0.0.1", c)?.id } finally { c.close() } })
 
                 camera(IntegrationKind.GO2RTC, "Server", 1984)
                 val streams = withTimeout(10_000) { hub.cameras.first { l -> l.count { it.streamKind == CameraStreamKind.RTSP } == 2 } }.filter { it.streamKind == CameraStreamKind.RTSP }
@@ -408,7 +441,7 @@ class CameraSimLiveTest {
 
                 val first = scanner.scanNow()
                 println("scan 1: " + first.joinToString { "${it.id} ${it.kind} :${it.port} [${it.detail}]" })
-                val cam = first.first { !it.isV720 }
+                val cam = first.first { it.id.startsWith("camera://") }
                 val nax = first.first { it.isV720 }
                 assertEquals("camera://127.0.0.1", cam.id)
                 assertEquals(FoundCameraKind.ONVIF, cam.kind)
@@ -422,13 +455,17 @@ class CameraSimLiveTest {
                 // Adding the V720 camera removes it from the offer; the ONVIF one stays.
                 hub.addIntegration(IntegrationConfig("", IntegrationKind.V720, "Nax Cam", "127.0.0.1", port = 6123))
                 withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.V720 } } }
-                assertEquals(listOf("camera://127.0.0.1"), scanner.scanNow().map { it.id })
+                val left = scanner.scanNow()
+                assertEquals(setOf("camera://127.0.0.1", "ziot://127.0.0.1"), left.map { it.id }.toSet())
                 assertEquals(1, sent.size, "no new notification for already-announced cameras")
 
                 // "Add" path: pair through the same address the card uses; then nothing is left to offer.
                 val paired = hub.pair(cam.pairAddress, "ONVIF · ${cam.label}").getOrThrow()
                 assertEquals(CameraStreamKind.MJPEG, paired.streamKind)
                 withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.CAMERA } } }
+                val ziot = hub.pair(left.first { it.kind == FoundCameraKind.ZIOT }.pairAddress, "Z-IoT").getOrThrow()
+                assertEquals("rtsp://127.0.0.1:7070/webcam", ziot.streamUrl)
+                withTimeout(5_000) { ints.first { l -> l.any { it.kind == IntegrationKind.ZIOT } } }
                 assertEquals(emptyList(), scanner.scanNow())
                 assertEquals(emptyList(), scanner.found.first { true })
                 println("✓ camera auto-scan: found ONVIF+V720 sims, excluded added ones, 1 notification")
