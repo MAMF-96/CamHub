@@ -46,9 +46,9 @@ class DeviceSmokeTest {
         val end = SystemClock.uptimeMillis() + timeoutMs
         var o: UiObject2?
         do {
+            // The test's own copy of the screen can be out of date: it misses new things and still finds old ones.
+            if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
             o = device.wait(Until.findObject(sel), minOf(timeoutMs, 3_000))
-            // The test's own copy of the screen can be out of date after everything changed at once (new language).
-            if (o == null && Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
         } while (o == null && SystemClock.uptimeMillis() < end)
         if (o == null) screenshot("missing")
         return assertNotNull(o, "not on screen: $what")
@@ -129,6 +129,7 @@ class DeviceSmokeTest {
         screenshot("connected_by_itself")
         remove()
         tap { text("Add camera") }
+        startsWith("Searching")
         text("1 online of 1", 120_000)
         screenshot("add_camera")
         // Shown while the search still runs; removed now, the search would end with nothing and go on to hotspots.
