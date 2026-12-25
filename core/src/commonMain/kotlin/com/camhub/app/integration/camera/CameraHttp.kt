@@ -1,5 +1,6 @@
 package com.camhub.app.integration.camera
 
+import com.camhub.app.platform.currentTimeMillis
 import com.camhub.app.platform.secureRandomBytes
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeoutConfig
@@ -22,7 +23,12 @@ import io.ktor.http.isSuccess
 import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -56,12 +62,54 @@ internal fun HttpClient.withoutRedirects(): HttpClient {
     }
 }
 
-private class DigestRetry(val challenge: DigestChallenge)
+/**
+ * Cameras (`host:port`) that want Digest: asked without a login first. The Basic one would show the password to the network,
+ * and may count as a wrong one.
+ */
+internal object DigestHosts {
+    private val hosts = MutableStateFlow(emptySet<String>())
+    private val recorders = MutableStateFlow(emptySet<String>())
+    /** Addresses tried with one path after another, which must not become as many wrong logins. */
+    private val probed = MutableStateFlow(emptySet<String>())
+    private class Refusal(val login: String, val times: Int, val at: Long)
+    private val refused = MutableStateFlow(emptyMap<String, Refusal>())
+    private val accepted = MutableStateFlow(emptyMap<String, String>())
+    operator fun contains(address: String) = address in hosts.value
+    fun add(address: String) = hosts.update { it + address }
+
+    /** One login counts for all cameras of a recorder, and a few wrong ones lock it: after a refusal the same is not sent again for a while. */
+    fun addRecorder(address: String) { add(address); recorders.update { it + address }; refused.update { it - address } }
+    fun addProbed(address: String) = probed.update { it + address }
+
+    fun onAnswer(address: String, login: String, status: Int) {
+        val recorder = address in recorders.value
+        if (!recorder && address !in probed.value) return
+        if (status in 200..299) { accepted.update { it + (address to login) }; refused.update { it - address } }
+        // A single camera may refuse one path and serve the next.
+        else if (status == 401 && (recorder || accepted.value[address] != login))
+            refused.update { m -> m + (address to Refusal(login, (m[address]?.takeIf { it.login == login }?.times ?: 0) + 1, currentTimeMillis())) }
+    }
+
+    fun check(address: String, login: String) {
+        val r = refused.value[address] ?: return
+        if (r.login == login && r.times >= (if (address in recorders.value) 1 else 3) && currentTimeMillis() - r.at < 590_000) throw LoginRefusedException()
+    }
+
+    /** Not all cameras at once: with a password that was just changed, each would send a wrong one before the first refusal is known. */
+    private val few = MutableStateFlow(emptyMap<String, Semaphore>())
+    suspend fun <T> inTurn(url: String, block: suspend () -> T): T {
+        val address = hostPortOf(url)?.let { (h, p) -> "$h:$p" }.orEmpty()
+        return if (address !in recorders.value) block() else few.updateAndGet { if (address in it) it else it + (address to Semaphore(2)) }.getValue(address).withPermit { block() }
+    }
+}
+
+/** Once more: with Digest, or null = Basic. */
+private class LoginRetry(val challenge: DigestChallenge?)
 private class Handled<T>(val value: T)
 
 /**
  * GET [url] and run [block] on the response while it is open. [url] may carry `user:pass@`, sent as
- * preemptive Basic auth; on a 401 with a `WWW-Authenticate: Digest` challenge the request is retried
+ * preemptive Basic auth (not to [DigestHosts]); on a 401 with a `WWW-Authenticate: Digest` challenge the request is retried
  * once with RFC 2617 Digest. Credentials are only used when the URL host equals [credentialHost]
  * (when given), and redirects are never followed, so a camera cannot bounce them to another host.
  */
@@ -75,24 +123,39 @@ internal suspend fun <T> authenticatedGet(
     val c = splitCredentials(url)
     val user = c.username?.takeIf { credentialHost == null || hostPortOf(c.url)?.first.equals(credentialHost, ignoreCase = true) }
     val password = c.password ?: ""
+    val address = hostPortOf(c.url)?.let { (h, p) -> "$h:$p" }.orEmpty()
+    val askFirst = address in DigestHosts
+    return askWithLogin(http, c.url, address, user, password, askFirst, configure, block)
+}
+
+private suspend fun <T> askWithLogin(
+    http: HttpClient, url: String, address: String, user: String?, password: String, askFirst: Boolean,
+    configure: HttpRequestBuilder.() -> Unit, block: suspend (HttpResponse) -> T,
+): T {
     var digest: String? = null
     var attempt = 0
     while (true) {
         val authorization = digest
-        val result: Any? = http.withoutRedirects().prepareGet(c.url) {
+        if (user != null) DigestHosts.check(address, "$user:$password")
+        val result: Any? = http.withoutRedirects().prepareGet(url) {
             configure()
             if (user != null) {
-                if (authorization != null) header(HttpHeaders.Authorization, authorization) else basicAuth(user, password)
+                if (authorization != null) header(HttpHeaders.Authorization, authorization) else if (!askFirst || attempt > 0) basicAuth(user, password)
             }
         }.execute { r ->
             val challenge = if (attempt == 0 && user != null && r.status == HttpStatusCode.Unauthorized)
                 r.headers.getAll(HttpHeaders.WWWAuthenticate).orEmpty().firstNotNullOfOrNull(DigestAuth::parseChallenge)
             else null
-            if (challenge != null) DigestRetry(challenge) else Handled(block(r))
+            if (challenge != null || askFirst && attempt == 0 && user != null && r.status == HttpStatusCode.Unauthorized) LoginRetry(challenge)
+            else {
+                if (user != null) DigestHosts.onAnswer(address, "$user:$password", r.status.value)
+                Handled(block(r))
+            }
         }
-        if (result is DigestRetry && user != null) {
-            val uri = runCatching { Url(c.url).fullPath }.getOrNull() ?: "/"
-            digest = DigestAuth.authorization(result.challenge, user, password, "GET", uri, secureRandomBytes(8).toHex())
+        if (result is LoginRetry && user != null) {
+            val uri = runCatching { Url(url).fullPath }.getOrNull() ?: "/"
+            if (result.challenge != null) DigestHosts.add(address)
+            digest = result.challenge?.let { DigestAuth.authorization(it, user, password, "GET", uri, secureRandomBytes(8).toHex()) }
             attempt++
             continue
         }
@@ -102,7 +165,7 @@ internal suspend fun <T> authenticatedGet(
 }
 
 /** Downloads one JPEG still. [url] may carry `user:pass@` (Basic, or Digest after a challenge). */
-suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000, credentialHost: String? = null): ByteArray =
+suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000, credentialHost: String? = null): ByteArray = DigestHosts.inTurn(url) {
     authenticatedGet(
         http, url, credentialHost,
         { timeout { requestTimeoutMillis = timeoutMs; connectTimeoutMillis = timeoutMs.coerceAtMost(4_000) } },
@@ -113,6 +176,7 @@ suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000
         if (jpegWidth(bytes) == null) throw CameraHttpException("Not a picture")
         bytes
     }
+}
 
 /** GET of a small text / JSON answer; same credential rules as [fetchSnapshot]. */
 internal suspend fun fetchText(http: HttpClient, url: String, credentialHost: String?, timeoutMs: Long = 4_000): String =

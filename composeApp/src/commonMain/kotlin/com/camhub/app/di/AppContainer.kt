@@ -136,6 +136,7 @@ class AppContainer(
         appScope.launch { cameraScanner.lastScan.collect {
             if (it == null) return@collect
             hub.followMoved(cameraScanner.seen)
+            cameraDiscoveryStore.settings.value.let { s -> if (s.autoConnect) hub.dropForRecorders(cameraScanner.seen, s.dismissed) }
             hub.dropMistaken(cameraDetector.devices.value.mapTo(mutableSetOf()) { d -> d.host }, cameraScanner.seenHosts)
         } }
         appScope.launch { guard.active.collect { setBackgroundWatch(it) } }

@@ -147,7 +147,7 @@ fun NetworkDevices(vm: CamHubViewModel, arabic: Boolean) {
                 val guess = when (d.guess) {
                     Guess.TAPO -> t("Tapo? Allow third-party apps and make a Camera Account in the Tapo app", "Tapo؟ اسمح بتطبيقات الطرف الثالث وأنشئ «حساب الكاميرا» في تطبيق Tapo")
                     Guess.DAHUA -> t("Dahua / Imou? Switch on ONVIF or RTSP in its app", "Dahua / Imou؟ فعّل ONVIF أو RTSP في تطبيقها")
-                    Guess.HIKVISION -> t("Hikvision / EZVIZ? Switch on RTSP (LAN live view) or ONVIF in its app", "Hikvision / EZVIZ؟ فعّل RTSP (العرض المحلي) أو ONVIF في تطبيقها")
+                    Guess.HIKVISION -> t("Hikvision / EZVIZ? Switch on HTTP and RTSP in its network settings (EZVIZ: LAN live view in its app)", "Hikvision / EZVIZ؟ فعّل HTTP وRTSP في إعدادات الشبكة (EZVIZ: العرض المحلي في تطبيقها)")
                     Guess.TUYA -> t("Tuya / Smart Life device: usually only talks to its own app", "جهاز Tuya / Smart Life: غالباً لا يتحدث إلا مع تطبيقه")
                     null -> null
                 }
@@ -159,7 +159,7 @@ fun NetworkDevices(vm: CamHubViewModel, arabic: Boolean) {
 
 /** User name and password for a camera that refused the login: nothing else. */
 @Composable
-fun LoginDialog(name: String, user: String, arabic: Boolean, isRe: Boolean = false, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+fun LoginDialog(name: String, user: String, arabic: Boolean, isRe: Boolean = false, isRecorder: Boolean = false, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var u by remember { mutableStateOf(user.ifEmpty { "admin" }) }
     var p by remember { mutableStateOf("") }
     AlertDialog(
@@ -171,6 +171,9 @@ fun LoginDialog(name: String, user: String, arabic: Boolean, isRe: Boolean = fal
                     if (isRe) {
                         if (arabic) "كلمة المرور التي اخترتها في تطبيق RE. نسيتها؟ افتح غطاء بطاقة microSD، واضغط زر الغالق مع الضغط بمشبك ورق على زر Reset، ثم اترك Reset وأبقِ الغالق مضغوطاً حتى تسمع صوت التشغيل. الصور على البطاقة تبقى. بعدها اترك الحقل فارغاً، أو اختر كلمة جديدة من 8 إلى 15 حرفاً."
                         else "The one you chose in the RE app. Forgotten? Open the microSD cover, hold the shutter button and push a paperclip onto Reset; let go of Reset and keep holding the shutter until you hear the startup sound. Files on the card stay. Then leave this empty, or choose a new password of 8 to 15 characters."
+                    } else if (isRecorder) {
+                        if (arabic) "كلمة المرور التي تفتح بها المسجل أو الكاميرا نفسها، وليست كلمة حساب تطبيق مثل Hik-Connect. المستخدم admin عادةً. لا تخمّن: بعد عدة محاولات خاطئة يُقفل المسجل لبعض الوقت."
+                        else "The password that unlocks the recorder (or camera) itself, not that of an app account like Hik-Connect. The username is usually admin. Don't guess: after several wrong tries it locks for a while."
                     } else if (arabic) "نفس ما تستخدمه في تطبيق الكاميرا. كاميرات Tapo: «حساب الكاميرا» من الإعدادات المتقدمة في تطبيق Tapo." else "The one of the camera's own app. Tapo: the “Camera Account” from Advanced settings in the Tapo app.",
                     style = MaterialTheme.typography.bodySmall,
                 )

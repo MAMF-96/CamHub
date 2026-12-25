@@ -18,7 +18,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonObject
 
@@ -30,6 +32,7 @@ internal object Dvrip {
     const val PORT = 34567
     const val LOGIN = 1000
     const val KEEP_ALIVE = 1006
+    const val NAMES = 1048
     const val PTZ = 1400
     const val START = 1410
     const val CLAIM = 1413
@@ -111,6 +114,17 @@ internal class DvripLink(private val conn: TcpConnection) {
         val (m, reply) = withTimeoutOrNull(5_000) { readJson() } ?: throw CameraHttpException("The camera didn't answer the login")
         if (reply.int("Ret") !in OK) throw LoginRefusedException()
         session = m.session
+        channels = reply.int("ChannelNum") ?: 1
+    }
+
+    /** How many cameras the recorder has room for; 1 = a camera. */
+    var channels = 1
+        private set
+
+    suspend fun channelNames(): List<String> {
+        send(Dvrip.NAMES, buildJsonObject { put("Name", "ChannelTitle"); put("SessionID", sessionId) })
+        val (_, reply) = withTimeoutOrNull(3_000) { readJson() } ?: return emptyList()
+        return (reply?.get("ChannelTitle") as? JsonArray)?.map { (it as? JsonPrimitive)?.contentOrNull.orEmpty() }.orEmpty()
     }
 
     private val sessionId get() = "0x" + session.toUInt().toString(16).uppercase().padStart(8, '0')
@@ -119,10 +133,10 @@ internal class DvripLink(private val conn: TcpConnection) {
         put("Name", name); put("SessionID", sessionId); putJsonObject(name, fill)
     })
 
-    suspend fun startVideo(small: Boolean) {
+    suspend fun startVideo(small: Boolean, channel: Int = 0) {
         fun kotlinx.serialization.json.JsonObjectBuilder.monitor(action: String) {
             put("Action", action)
-            putJsonObject("Parameter") { put("Channel", 0); put("CombinMode", "NONE"); put("StreamType", if (small) "Extra1" else "Main"); put("TransMode", "TCP") }
+            putJsonObject("Parameter") { put("Channel", channel); put("CombinMode", "NONE"); put("StreamType", if (small) "Extra1" else "Main"); put("TransMode", "TCP") }
         }
         ask(Dvrip.CLAIM, "OPMonitor") { monitor("Claim") }
         val (_, reply) = withTimeoutOrNull(5_000) { readJson() } ?: throw CameraHttpException("The camera didn't start the video")
@@ -133,12 +147,12 @@ internal class DvripLink(private val conn: TcpConnection) {
     suspend fun keepAlive() = send(Dvrip.KEEP_ALIVE, JsonObject(mapOf("Name" to JsonPrimitive("KeepAlive"), "SessionID" to JsonPrimitive(sessionId))))
 
     /** [command] like `DirectionUp`; the same one again with [start] = false ends it. */
-    suspend fun turn(command: String, start: Boolean) {
+    suspend fun turn(command: String, start: Boolean, channel: Int = 0) {
         ask(Dvrip.PTZ, "OPPTZControl") {
             put("Command", command)
             putJsonObject("Parameter") {
                 putJsonObject("AUX") { put("Number", 0); put("Status", "On") }
-                put("Channel", 0); put("MenuOpts", "Enter"); put("Pattern", "Start"); put("Preset", if (start) 65535 else -1); put("Step", 5); put("Tour", 0)
+                put("Channel", channel); put("MenuOpts", "Enter"); put("Pattern", "Start"); put("Preset", if (start) 65535 else -1); put("Step", 5); put("Tour", 0)
             }
         }
         withTimeoutOrNull(2_000) { read() }
@@ -164,7 +178,7 @@ fun dvripFrames(url: String): Flow<ByteArray> = channelFlow {
         RtspJpegActivity.mark(url)
         try {
             watchingPictures({ last }) {
-                link.startVideo(small = CameraAddress(url, Dvrip.PORT).path == SMALL_VIDEO)
+                CameraAddress(url, Dvrip.PORT).let { link.startVideo(it.small, it.channel) }
                 val alive = launch { while (true) { delay(15_000); link.keepAlive() } }
                 try {
                     while (true) {
@@ -193,5 +207,7 @@ fun dvripFrames(url: String): Flow<ByteArray> = channelFlow {
     }
 }
 
-/** Path of an address that asks for the smaller of a camera's two videos. */
-internal const val SMALL_VIDEO = "small"
+/** Path of an address: which camera of a recorder (from 0), and whether the smaller of its two videos. */
+internal fun videoPath(channel: Int, small: Boolean) = listOfNotNull("ch$channel".takeIf { channel > 0 }, "small".takeIf { small }).joinToString("/").let { if (it.isEmpty()) "" else "/$it" }
+internal val CameraAddress.small get() = path.endsWith("small")
+internal val CameraAddress.channel get() = Regex("^ch(\\d+)").find(path)?.groupValues?.get(1)?.toIntOrNull() ?: 0

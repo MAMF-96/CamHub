@@ -4,6 +4,7 @@ import com.camhub.app.integration.camera.v720.ALaw
 import com.camhub.app.integration.net.TcpConnection
 import com.camhub.app.integration.net.TcpConnector
 import com.camhub.app.platform.currentTimeMillis
+import com.camhub.app.platform.secureRandomBytes
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.BoundDatagramSocket
 import io.ktor.network.sockets.InetSocketAddress
@@ -68,7 +69,7 @@ internal fun rtspControlUrl(base: String, control: String?): String = when {
     else -> base.trimEnd('/') + "/" + control.trimStart('/')
 }
 
-private class RtspReply(val status: Int, val headers: Map<String, String>, val body: String)
+private class RtspReply(val status: Int, val headers: Map<String, String>, val body: String, val challenges: List<String> = emptyList())
 /** The camera takes the request but sends no picture this way. */
 private class NoPictureException : Exception("The camera sends no picture")
 
@@ -98,13 +99,14 @@ private class RtspSession(private val conn: TcpConnection, private val url: Stri
             if (first == '\r'.code || first == '\n'.code) continue
             suspend fun line() = input.readUTF8Line(8 * 1024) ?: throw CameraHttpException("Stream ended")
             val status = (first.toChar() + line()).split(' ').getOrNull(1)?.toIntOrNull()
+            val challenges = mutableListOf<String>()
             val headers = buildMap {
-                while (size < 64) { val l = line(); if (l.isEmpty()) break; put(l.substringBefore(':').trim().lowercase(), l.substringAfter(':').trim()) }
+                while (size < 64) { val l = line(); if (l.isEmpty()) break; if (l.startsWith("WWW-Authenticate:", ignoreCase = true)) challenges += l.substringAfter(':').trim(); put(l.substringBefore(':').trim().lowercase(), l.substringAfter(':').trim()) }
             }
             val length = (headers["content-length"]?.toIntOrNull() ?: 0).coerceIn(0, 64 * 1024)
             val body = input.readByteArray(length).decodeToString()
             headers["session"]?.let { session = it.substringBefore(';').trim() }
-            return RtspReply(status ?: throw CameraHttpException("Not an RTSP camera"), headers, body)
+            return RtspReply(status ?: throw CameraHttpException("Not an RTSP camera"), headers, body, challenges)
         }
     }
 
@@ -132,6 +134,23 @@ private suspend fun <T> withRtsp(url: String, block: suspend (RtspSession) -> T)
 }
 
 internal suspend fun rtspVideo(url: String): RtspVideo = withRtsp(url) { it.describe().first }
+
+/** Whether there is a video at [url], which may carry a login; throws [LoginRefusedException] when that is not taken. */
+internal suspend fun rtspAnswers(url: String): Boolean {
+    val c = splitCredentials(url)
+    return withRtsp(c.url) { r ->
+        val first = r.request("DESCRIBE", c.url, "Accept: application/sdp")
+        val user = c.username
+        val answer = if (first.status != 401 || user == null) first else {
+            val password = c.password.orEmpty()
+            val login = first.challenges.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, user, password, "DESCRIBE", c.url, secureRandomBytes(8).toHex()) }
+                ?: basicAuthorization(user, password)
+            r.request("DESCRIBE", c.url, "Accept: application/sdp", "Authorization: $login")
+        }
+        if (answer.status == 401) throw LoginRefusedException()
+        answer.status == 200 && "m=video" in answer.body
+    }
+}
 
 /** The camera at [url] gives no video without user name and password. */
 internal suspend fun rtspWantsLogin(url: String): Boolean = runCatchingCancellable { rtspVideo(url) }.exceptionOrNull() is LoginRefusedException

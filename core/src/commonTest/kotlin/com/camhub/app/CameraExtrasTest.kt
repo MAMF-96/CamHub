@@ -109,7 +109,7 @@ private fun config(protocol: CameraProtocol = CameraProtocol.AUTO, streamPath: S
 
 private fun extrasTest(block: suspend CoroutineScope.() -> Unit) = runTest { withContext(Dispatchers.Default) { block() } }
 
-private suspend fun FakeCam.resolve(c: IntegrationConfig) = CameraIntegration(c, DebugLogger(), http, tcpProbe = { _, _ -> false }).resolveEndpoints()
+private suspend fun FakeCam.resolve(c: IntegrationConfig) = CameraIntegration(c, DebugLogger(), http, tcpProbe = { _, _ -> false }).resolveEndpoints().single()
 
 class CameraExtrasTest {
     @Test fun esp32StreamOnTheNextPortIsFoundInAutoAndMjpeg() = extrasTest {
@@ -128,6 +128,12 @@ class CameraExtrasTest {
         val explicit = FakeCam(esp = true)
         assertEquals(CameraStreamKind.SNAPSHOT, explicit.resolve(config(streamPath = "/nothing")).streamKind)
         assertTrue(explicit.calls.none { it.startsWith("81 ") }, "${explicit.calls}")
+    }
+
+    @Test fun noAddressShowsAPassword() {
+        assertEquals("rtsp://10.0.0.9/Streaming/Channels/101", com.camhub.app.integration.camera.redactCredentials("rtsp://admin:pw@10.0.0.9/Streaming/Channels/101"))
+        assertEquals("rtsp://10.0.0.9/user=***&password=***&channel=1&stream=0.sdp", com.camhub.app.integration.camera.redactCredentials("rtsp://a:p@10.0.0.9/user=a&password=p_w&channel=1&stream=0.sdp"))
+        assertEquals("rtsp://10.0.0.9/user=***_password=***_channel=1_stream=0.sdp", com.camhub.app.integration.camera.redactCredentials("rtsp://a:p@10.0.0.9/user=a_password=p_w_channel=1_stream=0.sdp"))
     }
 
     @Test fun readsTheFrameWidthOfAJpeg() {

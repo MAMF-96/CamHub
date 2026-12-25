@@ -31,10 +31,10 @@ internal suspend fun TcpConnection.readHead(): RawHttpHead {
  * Sends one request and gives [block] the open connection behind the answer's head. On a 401 once more with the login of
  * [a], Digest or Basic. [headers] are whole lines.
  */
-internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String, headers: List<String> = emptyList(), block: suspend (TcpConnection, RawHttpHead) -> T): T {
+internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String, headers: List<String> = emptyList(), body: String? = null, block: suspend (TcpConnection, RawHttpHead) -> T): T {
     suspend fun <R> once(authorization: String?, block: suspend (TcpConnection, RawHttpHead) -> R): R = withTcp(a.host, a.port) { c ->
-        val lines = listOf("$method $path HTTP/1.1", "Host: ${a.host}:${a.port}") + headers + listOfNotNull(authorization?.let { "Authorization: $it" })
-        c.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n").encodeToByteArray())
+        val lines = listOf("$method $path HTTP/1.1", "Host: ${a.host}:${a.port}") + headers + listOfNotNull(body?.let { "Content-Length: ${it.encodeToByteArray().size}" }, authorization?.let { "Authorization: $it" })
+        c.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n" + body.orEmpty()).encodeToByteArray())
         c.output.flush()
         block(c, withTimeoutOrNull(5_000) { c.readHead() } ?: throw CameraHttpException("Camera not answering"))
     }
@@ -42,13 +42,17 @@ internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String,
     var result: Result<T>? = null
     once(null) { c, h -> if (h.status == 401 && a.user.isNotEmpty()) challenge = h.headers.filter { it.first == "www-authenticate" }.map { it.second } else result = Result.success(block(c, h)) }
     result?.let { return it.getOrThrow() }
-    return once(authorizationFor(challenge.orEmpty(), a, method, path), block)
+    val address = "${a.host}:${a.port}"
+    DigestHosts.check(address, "${a.user}:${a.password}")
+    return once(authorizationFor(challenge.orEmpty(), a, method, path)) { c, h -> DigestHosts.onAnswer(address, "${a.user}:${a.password}", h.status); block(c, h) }
 }
 
 @OptIn(ExperimentalEncodingApi::class)
+internal fun basicAuthorization(user: String, password: String) = "Basic " + Base64.encode("$user:$password".encodeToByteArray())
+
 private fun authorizationFor(challenges: List<String>, a: CameraAddress, method: String, path: String): String =
     challenges.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, a.user, a.password, method, path, secureRandomBytes(8).toHex()) }
-        ?: ("Basic " + Base64.encode("${a.user}:${a.password}".encodeToByteArray()))
+        ?: basicAuthorization(a.user, a.password)
 
 /** The whole body of a small answer with a length. */
 internal suspend fun TcpConnection.readText(h: RawHttpHead): String {

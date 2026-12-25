@@ -207,7 +207,7 @@ class DeviceSmokeTest {
         screenshot("first_launch")
         connectsByItself()
 
-        addCamera("IP camera", "Porch", 2 to "8084", 3 to "admin", 4 to "cam123")
+        addCamera("IP camera or other recorder", "Porch", 2 to "8084", 3 to "admin", 4 to "cam123")
         text("MJPEG", 40_000)
         screenshot("ip_online")
         tap { text("Porch") }
@@ -223,7 +223,7 @@ class DeviceSmokeTest {
         back()
         watchesInTheBackground()
 
-        addCamera("IP camera", "Phone", 2 to "8092")
+        addCamera("IP camera or other recorder", "Phone", 2 to "8092")
         text("2 online of 2", 40_000)
         tap { text("Phone") }
         option("Torch")

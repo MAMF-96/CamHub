@@ -43,6 +43,7 @@ private class FakeOnvif(
     val ptzXAddr: String? = "http://10.0.0.9/onvif/ptz",
     val profilePtz: List<Boolean> = listOf(true, false),
     val mjpeg: Boolean = false,
+    val sources: List<String?> = listOf(null, null),
 ) {
     val calls = mutableListOf<Pair<String, String>>() // url to body
     val ops get() = calls.map { op(it.second) }
@@ -53,8 +54,8 @@ private class FakeOnvif(
 
     private fun op(body: String) = Regex("<(?:t\\w+):(\\w+)").find(body.substringAfter("Body>"))?.groupValues?.get(1) ?: "?"
 
-    private fun profile(token: String, width: Int, ptz: Boolean) =
-        """<trt:Profiles token="$token"><tt:Name>$token</tt:Name><tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>100</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>""" +
+    private fun profile(token: String, width: Int, ptz: Boolean, source: String?) =
+        """<trt:Profiles token="$token"><tt:Name>$token</tt:Name>${source?.let { "<tt:VideoSourceConfiguration token=\"c$it\"><tt:SourceToken>$it</tt:SourceToken></tt:VideoSourceConfiguration>" }.orEmpty()}<tt:VideoEncoderConfiguration><tt:Resolution><tt:Width>$width</tt:Width><tt:Height>100</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>""" +
             (if (ptz) """<tt:PTZConfiguration token="p"/>""" else "") + "</trt:Profiles>"
 
     val http = HttpClient(MockEngine) {
@@ -72,8 +73,8 @@ private class FakeOnvif(
                     when (op) {
                         "GetCapabilities" -> "<tds:Capabilities><tt:Media><tt:XAddr>$URL</tt:XAddr></tt:Media>" +
                             (ptzXAddr?.let { "<tt:PTZ><tt:XAddr>$it</tt:XAddr></tt:PTZ>" } ?: "") + "</tds:Capabilities>"
-                        "GetProfiles" -> profile("big", 1920, profilePtz[0]) + profile("small", 640, profilePtz[1])
-                        "GetStreamUri" -> "<trt:MediaUri><tt:Uri>rtsp://10.0.0.9/live</tt:Uri></trt:MediaUri>"
+                        "GetProfiles" -> profile("big", 1920, profilePtz[0], sources[0]) + profile("small", 640, profilePtz[1], sources[1])
+                        "GetStreamUri" -> "<trt:MediaUri><tt:Uri>rtsp://10.0.0.9/live${if (sources[1] in listOf(null, sources[0])) "" else if ("small" in body) 2 else 1}</tt:Uri></trt:MediaUri>"
                         "GetPresets" -> """<tptz:Preset token="1"><tt:Name>Door</tt:Name></tptz:Preset>"""
                         "SetPreset" -> "<tptz:PresetToken>7</tptz:PresetToken>"
                         else -> ""
@@ -83,7 +84,8 @@ private class FakeOnvif(
         }
     }
 
-    suspend fun resolve() = OnvifClient(http, URL, "admin", "pw").resolve()
+    suspend fun resolveAll() = OnvifClient(http, URL, "admin", "pw").resolve()
+    suspend fun resolve() = resolveAll().single()
 }
 
 /** Real dispatcher: the mock engine answers off the test scheduler. */
@@ -116,6 +118,12 @@ class OnvifPtzTest {
         assertTrue("<tptz:PanTilt>true</tptz:PanTilt><tptz:Zoom>true</tptz:Zoom>" in Onvif.ptzStop("p"))
         assertTrue("<tptz:PresetName>A &amp; B</tptz:PresetName>" in Onvif.setPreset("p", "A & B"))
         assertTrue("xmlns:tptz=\"http://www.onvif.org/ver20/ptz/wsdl\"" in Onvif.envelope(""))
+    }
+
+    @Test fun aRecorderIsOneCameraPerVideoSource() = ptzTest {
+        assertEquals(listOf(1 to "live1", 2 to "live2"), FakeOnvif(sources = listOf("s1", "s2")).resolveAll().map { it.number to it.streamUrl!!.substringAfterLast('/') })
+        assertEquals(1, FakeOnvif(sources = listOf("s1", "s1")).resolveAll().size, "two qualities of one camera")
+        assertEquals(1, FakeOnvif(sources = listOf("s1", null)).resolveAll().size, "a profile without a source is no camera of its own")
     }
 
     @Test fun resolveOffersPtzOnlyWithServiceAndConfiguration() = ptzTest {
@@ -179,10 +187,10 @@ class OnvifPtzTest {
     private fun config(id: String) = IntegrationConfig(id, IntegrationKind.CAMERA, "Cam", "10.0.0.9", username = "admin", password = "pw")
 
     @Test fun ptzSurvivesWhenMjpegOrAnExplicitRtspStreamWins() = ptzTest {
-        val mjpeg = CameraIntegration(config("a"), DebugLogger(), FakeOnvif(mjpeg = true).http, tcpProbe = { _, _ -> false }).resolveEndpoints()
+        val mjpeg = CameraIntegration(config("a"), DebugLogger(), FakeOnvif(mjpeg = true).http, tcpProbe = { _, _ -> false }).resolveEndpoints().single()
         assertEquals(CameraStreamKind.MJPEG, mjpeg.streamKind)
         assertNotNull(mjpeg.ptz)
-        val rtsp = CameraIntegration(config("b").copy(streamPath = "rtsp://10.0.0.9/mine"), DebugLogger(), FakeOnvif().http, tcpProbe = { _, _ -> false }).resolveEndpoints()
+        val rtsp = CameraIntegration(config("b").copy(streamPath = "rtsp://10.0.0.9/mine"), DebugLogger(), FakeOnvif().http, tcpProbe = { _, _ -> false }).resolveEndpoints().single()
         assertTrue(rtsp.streamUrl!!.endsWith("/mine"))
         assertNotNull(rtsp.ptz)
     }

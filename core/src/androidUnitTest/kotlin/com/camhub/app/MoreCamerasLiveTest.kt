@@ -121,14 +121,14 @@ class MoreCamerasLiveTest {
             val units = mutableListOf<ByteArray>()
             var sound = 0
             val a = CameraAddress("esee://admin:cam123@127.0.0.1:$port", Esee.PORT)
-            assertTrue(Esee.answers(a))
+            assertEquals(1, Esee.cameras(a))
             assertFailsWith<CancellationException> {
                 Esee.watch(a, small = port == 8096, onSound = { sound += it.size }) { v -> units += v.unit; if (units.size == 5) throw CancellationException() }
             }
             assertSample(units)
             assertTrue(sound >= 3_200, "sound: $sound")
         }
-        assertFailsWith<LoginRefusedException> { Esee.answers(CameraAddress("esee://admin:no@127.0.0.1:8096", Esee.PORT)) }
-        assertEquals(false, Esee.answers(CameraAddress("esee://127.0.0.1:8092", Esee.PORT)), "another web server")
+        assertFailsWith<LoginRefusedException> { Esee.cameras(CameraAddress("esee://admin:no@127.0.0.1:8096", Esee.PORT)) }
+        assertEquals(null, Esee.cameras(CameraAddress("esee://127.0.0.1:8092", Esee.PORT)), "another web server")
     }
 }

@@ -81,7 +81,7 @@ data class CameraProbeOptions(
     val goProPort: Int = IntegrationKind.GOPRO.defaultPort,
     /** GoPros only ever have this address, on their own Wi-Fi. */
     val goProHost: String? = IntegrationKind.GOPRO.defaultHost,
-    /** HTTP port asked for DoorBird and EseeCloud. */
+    /** HTTP port asked for DoorBird, Hikvision, Dahua and EseeCloud. */
     val webPort: Int = 80,
     /** Only asked where the phone is on that network. */
     val fixed: List<FixedAddress> = FIXED_ADDRESSES,

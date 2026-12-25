@@ -26,39 +26,46 @@ interface CameraPtz {
     suspend fun removePreset(token: String) {}
 }
 
-/** Pan / tilt / zoom and saved positions of one ONVIF camera. */
-class OnvifPtz(private val client: OnvifClient, private val url: String, private val profileToken: String) : CameraPtz {
-    override val hasPresets get() = true
-    // Fair lock around move and stop: a stop can never overtake the move it ends.
-    private val motion = Mutex()
-
-    private suspend fun call(body: String) = client.call(url, body)
-
-    override suspend fun move(pan: Float, tilt: Float, zoom: Float) {
-        if (pan == 0f && tilt == 0f && zoom == 0f) return stop()
-        motion.withLock { call(Onvif.continuousMove(profileToken, pan, tilt, zoom)) }
-    }
+/** Fair lock around move and stop: a stop can never overtake the move it ends. */
+internal class PtzMotion {
+    private val lock = Mutex()
+    suspend fun move(ask: suspend () -> Unit) = lock.withLock { ask() }
 
     /** A camera left turning is the worst outcome: not cancellable, and retried before giving up. */
-    override suspend fun stop(): Unit = withContext(NonCancellable) {
-        motion.withLock {
+    suspend fun stop(ask: suspend () -> Unit): Unit = withContext(NonCancellable) {
+        lock.withLock {
             var attempt = 1
-            while (runCatchingCancellable { call(Onvif.ptzStop(profileToken)) }.onFailure { if (attempt == STOP_ATTEMPTS) throw it }.isFailure) {
+            while (runCatchingCancellable { ask() }.onFailure { if (attempt == STOP_ATTEMPTS) throw it }.isFailure) {
                 attempt++
                 delay(STOP_RETRY_MS)
             }
         }
     }
 
-    override suspend fun presets(): List<OnvifPreset> = Onvif.parsePresets(call(Onvif.getPresets(profileToken)))
-    override suspend fun gotoPreset(token: String) { call(Onvif.gotoPreset(profileToken, token)) }
-    override suspend fun savePreset(name: String): String? = Onvif.parsePresetToken(call(Onvif.setPreset(profileToken, name)))
-    override suspend fun removePreset(token: String) { call(Onvif.removePreset(profileToken, token)) }
-
     private companion object {
         const val STOP_ATTEMPTS = 3
         const val STOP_RETRY_MS = 200L
     }
+}
+
+/** Pan / tilt / zoom and saved positions of one ONVIF camera. */
+class OnvifPtz(private val client: OnvifClient, private val url: String, private val profileToken: String) : CameraPtz {
+    override val hasPresets get() = true
+    private val motion = PtzMotion()
+
+    private suspend fun call(body: String) = client.call(url, body)
+
+    override suspend fun move(pan: Float, tilt: Float, zoom: Float) {
+        if (pan == 0f && tilt == 0f && zoom == 0f) return stop()
+        motion.move { call(Onvif.continuousMove(profileToken, pan, tilt, zoom)) }
+    }
+
+    override suspend fun stop() = motion.stop { call(Onvif.ptzStop(profileToken)) }
+
+    override suspend fun presets(): List<OnvifPreset> = Onvif.parsePresets(call(Onvif.getPresets(profileToken)))
+    override suspend fun gotoPreset(token: String) { call(Onvif.gotoPreset(profileToken, token)) }
+    override suspend fun savePreset(name: String): String? = Onvif.parsePresetToken(call(Onvif.setPreset(profileToken, name)))
+    override suspend fun removePreset(token: String) { call(Onvif.removePreset(profileToken, token)) }
 }
 
 /** Process-wide lookup from a camera device id to its PTZ control (like [com.camhub.app.integration.camera.v720.V720Streams]). */

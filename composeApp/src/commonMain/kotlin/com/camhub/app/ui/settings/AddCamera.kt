@@ -71,21 +71,23 @@ import com.camhub.app.ui.theme.mono
 private fun IntegrationKind.label(arabic: Boolean) = if (arabic) labelAr else label
 
 private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else when (this) {
-    IntegrationKind.CAMERA -> "كاميرات Wi-Fi تدعم ONVIF أو RTSP أو MJPEG أو اللقطات"
+    IntegrationKind.CAMERA -> "كاميرات ومسجلات (DVR وNVR) من أي علامة تدعم ONVIF أو RTSP، وكاميرات MJPEG واللقطات"
     IntegrationKind.V720 -> "كاميرات A9 / Naxclow الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.PV_NOVATEK -> "كاميرات LawMate PV (تطبيق PV Cam Viewer، مثل كوب القهوة PV-CC10W) عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.ZIOT -> "كاميرات تطبيق Z-IOT CAM الصغيرة عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.PPPP -> "الكاميرات الصغيرة X5 وA9 وأمثالها من تطبيقات LookCam وYsxLite وFtyCamPro… (تجريبي)"
     IntegrationKind.JIELI -> "كاميرات لعب وطائرات ومناظير بشريحة Jieli عبر نقطة الاتصال الخاصة بها (تجريبي)"
-    IntegrationKind.DVRIP -> "كاميرات Xiongmai من تطبيقي XMEye وiCSee (بروتوكول DVRIP)"
+    IntegrationKind.DVRIP -> "كاميرات ومسجلات Xiongmai من تطبيقي XMEye وiCSee (بروتوكول DVRIP)"
     IntegrationKind.GOPRO -> "GoPro HERO5 وHERO7 وHERO9 وغيرها عبر شبكة Wi-Fi الخاصة بها"
-    IntegrationKind.REOLINK -> "كاميرات Reolink الموصولة بالكهرباء دائماً (ليس طرازات البطارية)"
+    IntegrationKind.REOLINK -> "مسجلات Reolink وكاميراتها الموصولة بالكهرباء دائماً (ليس طرازات البطارية)"
     IntegrationKind.SCOPE -> "مناظير الأذن وكاميرات الفحص والمجاهر عبر نقطة الاتصال الخاصة بها (تجريبي)"
     IntegrationKind.HTC_RE -> "كاميرا HTC RE عبر البلوتوث وWi-Fi Direct (تجريبي)"
     IntegrationKind.AMBARELLA -> "كاميرات SJCAM SJ8 Pro وXiaomi Yi الرياضية وأمثالها عبر شبكة Wi-Fi الخاصة بها (تجريبي)"
     IntegrationKind.SONY -> "كاميرات Sony Alpha وRX وHX وQX وAction Cam عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.ESEE -> "كاميرات ومسجلات تطبيقي EseeCloud وIP Pro"
     IntegrationKind.DOORBIRD -> "أجراس الباب DoorBird: صورة وصوت وتحدث"
+    IntegrationKind.HIKVISION -> "كل كاميرات مسجل Hikvision دفعة واحدة، كما في تطبيق Hik-Connect"
+    IntegrationKind.DAHUA -> "كل كاميرات مسجل Dahua أو Amcrest أو Lorex دفعة واحدة"
     IntegrationKind.GO2RTC -> "كل كاميرات خادم go2rtc أو Frigate دفعة واحدة"
 }
 
@@ -144,7 +146,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
     LaunchedEffect(editing, removing, loggingIn) { onDialog(editing || removing || loggingIn) }
     val name = st.config.name
     if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
-    if (loggingIn) LoginDialog(name, st.config.username, arabic, isRe = st.config.kind == IntegrationKind.HTC_RE, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
+    if (loggingIn) LoginDialog(name, st.config.username, arabic, isRe = st.config.kind == IntegrationKind.HTC_RE, isRecorder = st.config.kind == IntegrationKind.HIKVISION || st.config.kind == IntegrationKind.DAHUA, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text(if (arabic) "إزالة «$name»؟" else "Remove “$name”?") },
@@ -190,7 +192,7 @@ internal fun isValidHost(host: String): Boolean {
     else Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?").matches(host)
 }
 
-private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK, IntegrationKind.ESEE, IntegrationKind.DOORBIRD, IntegrationKind.HTC_RE)
+private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK, IntegrationKind.ESEE, IntegrationKind.DOORBIRD, IntegrationKind.HIKVISION, IntegrationKind.DAHUA, IntegrationKind.HTC_RE)
 
 @Composable
 private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSave: (IntegrationConfig) -> Unit, onDismiss: () -> Unit) {
@@ -216,8 +218,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                     }
                     Text(
                         when (k) {
-                            IntegrationKind.CAMERA -> if (arabic) "أدخل عنوان IP للكاميرا. «تلقائي» يجرّب ONVIF ثم مسارات MJPEG واللقطات الشائعة ثم RTSP. اسم المستخدم وكلمة المرور هما حساب الكاميرا (ONVIF/RTSP)."
-                                else "Enter the camera's IP. Auto tries ONVIF, then common MJPEG & snapshot paths, then RTSP. Username/password are the camera's own (ONVIF/RTSP) account."
+                            IntegrationKind.CAMERA -> if (arabic) "أدخل عنوان IP للكاميرا أو المسجل. «تلقائي» يجرّب ONVIF ثم مسارات MJPEG واللقطات الشائعة ثم عناوين RTSP لعلامات كثيرة، ويضيف كل كاميرات المسجل. اسم المستخدم وكلمة المرور هما حساب الكاميرا (ONVIF/RTSP)."
+                                else "Enter the IP of the camera or recorder. Auto tries ONVIF, then common MJPEG & snapshot paths, then the RTSP addresses of many brands; all cameras of a recorder are added. Username/password are the device's own (ONVIF/RTSP) account."
                             IntegrationKind.V720 -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا (اسمها عادةً يبدأ بـ Nax_ أو بمعرّف الكاميرا، مثل Nax_22000A000001)، ثم أضِفها. العنوان الافتراضي 192.168.169.1 والمنفذ 6123. ميزة تجريبية: الفيديو والاستماع والتحدث والأشعة تحت الحمراء والقلب وبطاقة SD."
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
                             IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
@@ -246,6 +248,10 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Enter the camera's IP. Port 80. The username is usually admin, the password the camera's own from its app (often empty)."
                             IntegrationKind.DOORBIRD -> if (arabic) "أدخل عنوان IP للجرس واسم مستخدم وكلمة مرور من تطبيق DoorBird، لمستخدم مسموح له بالمشاهدة."
                                 else "Enter the station's IP and a user name and password from the DoorBird app, of a user who may watch."
+                            IntegrationKind.HIKVISION -> if (arabic) "أدخل عنوان IP للمسجل (في قائمته: الإعدادات ← الشبكة). المنفذ 80. اسم المستخدم admin عادةً، وكلمة المرور هي التي تفتح بها المسجل على شاشته، وليست كلمة حساب Hik-Connect."
+                                else "Enter the recorder's IP (in its own menu under Network). Port 80. The username is usually admin; the password is the one that unlocks the recorder on its own screen, not that of your Hik-Connect account."
+                            IntegrationKind.DAHUA -> if (arabic) "أدخل عنوان IP للمسجل (في قائمته: الشبكة). المنفذ 80. اسم المستخدم admin عادةً، وكلمة المرور هي التي تفتح بها المسجل على شاشته."
+                                else "Enter the recorder's IP (in its own menu under Network). Port 80. The username is usually admin; the password is the one that unlocks the recorder on its own screen."
                             IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
                                 else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },

@@ -13,6 +13,8 @@ data class OnvifProfile(
     val encoding: String?,
     val hasAudio: Boolean,
     val hasPtz: Boolean = false,
+    /** Which camera it shows: recorders have several. */
+    val source: String? = null,
 )
 
 /** A position saved on the camera (`tptz:GetPresets`). */
@@ -140,6 +142,7 @@ object Onvif {
             encoding = video?.let { text(it, "Encoding")?.trim() },
             hasAudio = hasElement(p.inner, "AudioEncoderConfiguration") || hasElement(p.inner, "AudioSourceConfiguration"),
             hasPtz = hasElement(p.inner, "PTZConfiguration"),
+            source = elements(p.inner, "VideoSourceConfiguration").firstNotNullOfOrNull { text(it.inner, "SourceToken") }?.trim(),
         )
     }
 

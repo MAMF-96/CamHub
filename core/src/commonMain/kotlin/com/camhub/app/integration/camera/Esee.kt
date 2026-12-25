@@ -62,7 +62,7 @@ internal object Esee {
 
     /** Runs [block] with a bubble connection that accepted the login; null when the camera knows no such thing. */
     private suspend fun <T> bubble(a: CameraAddress, stream: Int, login: Boolean = true, block: suspend (TcpConnection, String) -> T): T? =
-        rawHttp(CameraAddress("http://${a.host}:${a.port}", PORT), "GET", "/bubble/live?ch=0&stream=$stream") { c, h ->
+        rawHttp(CameraAddress("http://${a.host}:${a.port}", PORT), "GET", "/bubble/live?ch=${a.channel}&stream=$stream") { c, h ->
             if (h.status != 200 || h.header("content-type")?.contains("bubble", ignoreCase = true) == false) return@rawHttp null
             val xml = withTimeoutOrNull(3_000) { runCatchingCancellable { c.textTo("</bubble>") }.getOrNull() } ?: return@rawHttp null
             if (!login) return@rawHttp block(c, xml)
@@ -76,15 +76,16 @@ internal object Esee {
         }
 
     private suspend fun <T> livestream(a: CameraAddress, stream: Int, block: suspend (TcpConnection, String) -> T): T? =
-        rawHttp(a, "GET", "/livestream/1${stream + 1}") { c, h ->
+        rawHttp(a, "GET", "/livestream/${a.channel + 1}${stream + 1}") { c, h ->
             if (h.status == 401) throw LoginRefusedException()
             if (h.status != 200 || h.header("content-type")?.contains("html", ignoreCase = true) == true) return@rawHttp null
             val sdp = withTimeoutOrNull(3_000) { runCatchingCancellable { c.textTo("\r\n\r\n", 4_096) }.getOrNull() }?.takeIf { "m=video" in it } ?: return@rawHttp null
             block(c, sdp)
         }
 
-    /** False when there is no such camera; throws when it refuses the login. */
-    suspend fun answers(a: CameraAddress): Boolean = bubble(a, 0) { _, _ -> true } ?: livestream(a, 0) { _, _ -> true } ?: false
+    /** How many cameras are there (recorders have several); null when it is no such device; throws when it refuses the login. */
+    suspend fun cameras(a: CameraAddress): Int? =
+        bubble(a, 0) { _, xml -> Regex("""<bubble [^>]*vin="(\d+)"""").find(xml)?.groupValues?.get(1)?.toIntOrNull() ?: 1 } ?: livestream(a, 0) { _, _ -> 1 }
 
     /** For the search: without a login, so none is refused again and again. */
     suspend fun looksLike(a: CameraAddress): Boolean = try {
@@ -101,7 +102,7 @@ internal object Esee {
             val size = Regex("""<stream$stream [^>]*size="(\d+)x(\d+)"""").find(xml)?.groupValues
             val width = size?.get(1)?.toIntOrNull() ?: 1280
             val height = size?.get(2)?.toIntOrNull() ?: 720
-            c.say(packet(START, 0x0E16C2DF, le32Bytes(0) + le32Bytes(stream) + le32Bytes(1) + ByteArray(4)))
+            c.say(packet(START, 0x0E16C2DF, le32Bytes(a.channel) + le32Bytes(stream) + le32Bytes(1) + ByteArray(4)))
             while (true) {
                 val (command, b) = c.read()
                 if (command != MEDIA || b.size <= 6) continue
@@ -137,7 +138,7 @@ fun eseeFrames(url: String): Flow<ByteArray> = channelFlow {
     RtspJpegActivity.mark(url)
     try {
         watchingPictures({ last }, firstMs = 15_000) {
-            Esee.watch(a, a.path == SMALL_VIDEO, onSound = { sounds.tryEmit(it) }) { v ->
+            Esee.watch(a, a.small, onSound = { sounds.tryEmit(it) }) { v ->
                 // Received video counts: the decoder may leave out or delay pictures.
                 if (last != 0L) last = currentTimeMillis()
                 pictures.feed(v.unit, v.width, v.height).forEach { last = currentTimeMillis(); RtspJpegActivity.mark(url); send(it) }

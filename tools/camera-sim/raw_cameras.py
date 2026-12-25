@@ -153,6 +153,7 @@ def sofia(password):
     return "".join(letters[(h[2 * i] + h[2 * i + 1]) % 62] for i in range(8))
 
 def dvrip(sk):
+    many = sk.getsockname()[1] != 34567   # a recorder with three cameras
     lock, live, logged = threading.Lock(), {"on": True}, False
     def send(cmd, body):
         with lock: sk.sendall(b"\xff\1\0\0" + struct.pack("<II", 0x2A, 0) + b"\0\0" + struct.pack("<HI", cmd, len(body)) + body)
@@ -171,9 +172,10 @@ def dvrip(sk):
             if cmd == 1000:
                 logged = o["UserName"] == "admin" and o["PassWord"] == sofia(PASSWORD)
                 STATE["dvrip"].append("login " + ("ok" if logged else "refused"))
-                send(1001, json.dumps({"Ret": 100 if logged else 203, "SessionID": "0x0000002A", "AliveInterval": 20}).encode() + b"\n\0")
+                send(1001, json.dumps({"Ret": 100 if logged else 203, "SessionID": "0x0000002A", "AliveInterval": 20, "ChannelNum": 3 if many else 1}).encode() + b"\n\0")
             elif not logged or o["SessionID"] != "0x0000002A": return
-            elif cmd == 1413: STATE["dvrip"].append(o["OPMonitor"]["Parameter"]["StreamType"]); send(1414, b'{"Ret":100}\n\0')
+            elif cmd == 1413: STATE["dvrip"].append(o["OPMonitor"]["Parameter"]["StreamType"] + (" %d" % o["OPMonitor"]["Parameter"]["Channel"] if many else "")); send(1414, b'{"Ret":100}\n\0')
+            elif cmd == 1048: send(1049, json.dumps({"Name": "ChannelTitle", "ChannelTitle": ["Shop", "", "Store"], "Ret": 100}).encode() + b"\n\0")
             elif cmd == 1410: threading.Thread(target=guarded, args=(lambda _: film(), sk), daemon=True).start()
             elif cmd == 1400: STATE["dvrip"].append("%s %d" % (o["OPPTZControl"]["Command"], o["OPPTZControl"]["Parameter"]["Preset"])); send(1401, b'{"Ret":100}\n\0')
             else: send(cmd + 1, b'{"Ret":100}\n\0')
@@ -185,6 +187,7 @@ def scramble(d, offset):
 def reo_hash(t): return hashlib.md5(t.encode()).hexdigest().upper()[:31]
 
 def reolink(sk):
+    many = sk.getsockname()[1] != 9000   # a recorder with two cameras
     nonce, live, lock = "SIM%d" % time.time(), {"on": True}, threading.Lock()
     def send(cmd, body, status=200, channel=0, split=0):
         with lock: sk.sendall(bytes.fromhex("f0debc0a") + struct.pack("<II", cmd, len(body)) + bytes([channel, 0, 0, 0]) + struct.pack("<H", status) + b"\x14\x64" + struct.pack("<I", split) + body)
@@ -209,11 +212,11 @@ def reolink(sk):
                 x = scramble(body, 250).decode()
                 ok = "<userName>%s<" % reo_hash("admin" + nonce) in x and "<password>%s<" % reo_hash(PASSWORD + nonce) in x
                 STATE["reolink"].append("login " + ("ok" if ok else "refused"))
-                send(1, scramble(b"<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<DeviceInfo version=\"1.1\">\n<typeInfo>Sim Cam</typeInfo>\n</DeviceInfo>\n</body>\n", 250) if ok else b"", 200 if ok else 401, 250)
+                send(1, scramble(b"<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n<body>\n<DeviceInfo version=\"1.1\">\n<typeInfo>Sim Cam</typeInfo>\n%s</DeviceInfo>\n</body>\n" % (b"<channelNum>2</channelNum>\n" if many else b""), 250) if ok else b"", 200 if ok else 401, 250)
                 if not ok: return
             else:
                 STATE["reolink"].append(cmd)
-                if cmd == 3: STATE["reolink"].append("small" if h[13] else "main"); threading.Thread(target=guarded, args=(lambda _: film(), sk), daemon=True).start()
+                if cmd == 3: STATE["reolink"].append(("small" if h[13] else "main") + (" %d" % h[12] if many else "")); threading.Thread(target=guarded, args=(lambda _: film(), sk), daemon=True).start()
                 elif cmd != 4: send(cmd, b"")
     finally: live["on"] = False
 

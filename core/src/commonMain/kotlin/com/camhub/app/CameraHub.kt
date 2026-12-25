@@ -5,10 +5,12 @@ import com.camhub.app.debug.LogChannel
 import com.camhub.app.debug.LogDirection
 import com.camhub.app.integration.Integration
 import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.filterFoundCameras
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.AmbarellaIntegration
 import com.camhub.app.integration.camera.CameraIntegration
+import com.camhub.app.integration.camera.DahuaIntegration
 import com.camhub.app.integration.camera.DoorBirdIntegration
 import com.camhub.app.integration.camera.EseeIntegration
 import com.camhub.app.integration.camera.ScopeIntegration
@@ -16,6 +18,7 @@ import com.camhub.app.integration.camera.SonyIntegration
 import com.camhub.app.integration.camera.DvripIntegration
 import com.camhub.app.integration.camera.Go2RtcIntegration
 import com.camhub.app.integration.camera.GoProIntegration
+import com.camhub.app.integration.camera.HikvisionIntegration
 import com.camhub.app.integration.camera.HtcReIntegration
 import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.JieliIntegration
@@ -135,6 +138,8 @@ class CameraHub(
         IntegrationKind.SONY -> SonyIntegration(c, logger, http)
         IntegrationKind.ESEE -> EseeIntegration(c, logger)
         IntegrationKind.DOORBIRD -> DoorBirdIntegration(c, logger, http)
+        IntegrationKind.HIKVISION -> HikvisionIntegration(c, logger, http)
+        IntegrationKind.DAHUA -> DahuaIntegration(c, logger, http)
         IntegrationKind.GO2RTC -> Go2RtcIntegration(c, logger, http)
     }
 
@@ -194,9 +199,19 @@ class CameraHub(
      */
     suspend fun dropMistaken(answering: Set<String>, cameras: Set<String>) = integrations.value.filter { i ->
         val c = i.config
-        c.kind == IntegrationKind.CAMERA && c.name == "Camera ${c.host}" && c.username.isEmpty() && c.streamPath.isEmpty() && c.snapshotPath.isEmpty() &&
-            i.health.let { it is IntegrationHealth.Failed && !it.wrongLogin } && c.host in answering && c.host !in cameras
+        c.addedByItself && i.health.let { it is IntegrationHealth.Failed && !it.wrongLogin } && c.host in answering && c.host !in cameras
     }.forEach { removeIntegration(it.config.id) }
+
+    /** Versions before 1.9 took a recorder for one camera, which never worked without a login. Removes those; the search then adds the recorder. */
+    suspend fun dropForRecorders(seen: List<FoundCamera>, dismissed: Set<String>) {
+        val recorders = filterFoundCameras(seen, emptyList(), dismissed).filter { it.kind == FoundCameraKind.HIKVISION || it.kind == FoundCameraKind.DAHUA }.map { it.host }
+        integrations.value.filter { i -> i.config.addedByItself && (i.health as? IntegrationHealth.Failed)?.wrongLogin == true && i.config.host in recorders && state.value.overrides.keys.none { it.startsWith("${i.config.id}:") } }
+            .forEach { removeIntegration(it.config.id) }
+    }
+
+    /** Named by the search and never touched since. */
+    private val IntegrationConfig.addedByItself get() =
+        kind == IntegrationKind.CAMERA && name == "Camera $host" && username.isEmpty() && streamPath.isEmpty() && snapshotPath.isEmpty()
 
     suspend fun removeIntegration(id: String) {
         lifecycle.withLock { stopIntegration(id) }

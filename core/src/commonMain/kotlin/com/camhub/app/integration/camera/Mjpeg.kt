@@ -195,5 +195,6 @@ fun withCredentials(url: String, username: String, password: String, onlyHost: S
     return "$scheme://${username.encodeURLParameter()}:${password.encodeURLParameter()}@$rest"
 }
 
-/** Same URL without credentials — safe to show on screen. */
-fun redactCredentials(url: String): String = Regex("""^(\w+://)[^@/]*@""").replace(url, "$1")
+/** Same URL without credentials — safe to show on screen. Some recorders want them in the path, see [RecorderPaths]. */
+fun redactCredentials(url: String): String =
+    Regex("""(user|password)=.*?(?=[&_](?:password|channel)=|$)""").replace(Regex("""^(\w+://)[^@/]*@""").replace(url, "$1"), "$1=***")

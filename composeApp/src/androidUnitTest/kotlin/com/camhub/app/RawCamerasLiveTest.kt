@@ -311,6 +311,99 @@ class RawCamerasLiveTest {
         assertEquals(listOf("/1/close", "/1/open", "/1/audioData", "heard 1280", "/1/close"), told("hikvision"))
     }
 
+    @Test fun hikvisionRecorder() = live {
+        val added = hub.addFound(listOf(FoundCamera.of(FoundCameraKind.HIKVISION, "127.0.0.1", 8100, "Hikvision 127.0.0.1"), FoundCamera.of(FoundCameraKind.RTSP, "127.0.0.1", 554, "Camera 127.0.0.1"))).single()
+        assertEquals(listOf(IntegrationKind.HIKVISION to 8100), hub.configs.map { it.kind to it.port })
+        suspend fun refused() = withTimeout(20_000) { hub.integrations.first { l -> (l.single().health as? IntegrationHealth.Failed)?.wrongLogin == true } }
+        refused()
+        assertEquals(emptyList(), told("recorder"), "no login sent before there is one")
+
+        hub.addIntegration(added.copy(username = "admin", password = "cam123"))
+        val l = withTimeout(20_000) { hub.cameras.first { it.isNotEmpty() } }
+        assertEquals(listOf("Gate & yard", "Stairs", "Garage"), l.map { it.name })
+        assertEquals("iDS-7116HQHI-M1/S", l.first().model)
+        assertEquals(listOf(101, 201, 1701).map { "rtsp://admin:cam123@127.0.0.1:8554/Streaming/Channels/$it" }, l.map { it.streamUrl })
+        l.forEach { assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, it.snapshotUrl!!, credentialHost = it.ipAddress))) }
+        extras(l[1]).set("quality", 1)
+        assertEquals(listOf("101", "202", "1701"), hub.cameras.first { c -> c[1].streamUrl!!.endsWith("2") }.map { it.streamUrl!!.substringAfterLast('/') })
+        assertTrue(told("recorder").none { it == "basic" || it == "wrong" }, "${told("recorder")}")
+
+        hub.addIntegration(added.copy(username = "admin", password = "no"))
+        refused()
+        assertEquals(1, told("recorder").count { it == "wrong" }, "a few wrong ones lock it")
+    }
+
+    @Test fun whatAnOlderVersionMadeOfARecorderIsReplaced() = live {
+        val seen = listOf(FoundCamera.of(FoundCameraKind.ONVIF, "127.0.0.1", 80, "DVR"), FoundCamera.of(FoundCameraKind.HIKVISION, "127.0.0.1", 8100, "Hikvision 127.0.0.1"))
+        for (name in listOf("Camera 127.0.0.1", "Garden")) hub.addIntegration(IntegrationConfig("", IntegrationKind.CAMERA, name, "127.0.0.1", port = 8100))
+        hub.dropForRecorders(emptyList(), emptySet())
+        withTimeout(35_000) { hub.integrations.first { l -> l.size == 2 && l.all { it.health is IntegrationHealth.Failed } } }
+        hub.dropForRecorders(seen.take(1), emptySet())
+        assertEquals(2, hub.configs.size)
+        hub.dropForRecorders(seen, emptySet())
+        assertEquals(listOf("Garden"), hub.configs.map { it.name })
+    }
+
+    /** Not with a name of its own: added by hand for a recorder, with a mistyped password. */
+    @Test fun lookingForPicturesDoesNotLockARecorder() = live {
+        hub.addIntegration(IntegrationConfig("", IntegrationKind.CAMERA, "Shop", "127.0.0.1", port = 8101, username = "admin", password = "mistyped"))
+        withTimeout(35_000) { hub.integrations.first { l -> l.single().health is IntegrationHealth.Failed } }
+        assertTrue(told("dahua").count { it == "wrong" } <= 3, "${told("dahua")}")
+    }
+
+    @Test fun dahuaRecorder() = live {
+        val c = IntegrationConfig("", IntegrationKind.DAHUA, "Shop", "127.0.0.1", port = 8101, username = "admin", password = "cam123")
+        hub.addIntegration(c)
+        val l = withTimeout(20_000) { hub.cameras.first { it.isNotEmpty() } }
+        assertEquals(listOf("Front door", "Kitchen", "Camera 4"), l.map { it.name })
+        assertEquals("rtsp://admin:cam123@127.0.0.1:554/cam/realmonitor?channel=4&subtype=0", l.last().streamUrl)
+        l.forEach { assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, it.snapshotUrl!!, credentialHost = it.ipAddress))) }
+
+        // The password was changed on the recorder: all its pictures together may try the old one once.
+        val before = told("dahua").count { it == "wrong" }
+        val old = l.map { it.snapshotUrl!!.replace("cam123", "old") }
+        repeat(2) { old.forEach { u -> assertTrue(runCatching { com.camhub.app.integration.camera.fetchSnapshot(http, u, credentialHost = "127.0.0.1") }.isFailure) } }
+        assertEquals(1, told("dahua").count { it == "wrong" } - before, "a few wrong ones lock it")
+    }
+
+    @Test fun recorderThatOnlyHasRtsp() = live {
+        val c = IntegrationConfig("", IntegrationKind.CAMERA, "Office", "127.0.0.1", username = "admin", password = "cam123", cameraProtocol = CameraProtocol.RTSP, streamPath = "rtsp://127.0.0.1:8103/")
+        hub.addIntegration(c)
+        val l = withTimeout(40_000) { hub.cameras.first { it.isNotEmpty() } }
+        assertEquals(listOf("Office 1", "Office 2", "Office 10"), l.map { it.name })
+        assertEquals("rtsp://admin:cam123@127.0.0.1:8103/unicast/c10/s0/live", l.last().streamUrl)
+        assertEquals(3, l.map { it.id }.toSet().size)
+
+        hub.addIntegration(hub.configs.single().copy(streamPath = "rtsp://127.0.0.1:8103/unicast/c{n}/s0/live"))
+        assertEquals(3, withTimeout(40_000) { hub.cameras.first { it.isNotEmpty() } }.size)
+        assertEquals(0, told("rtsp_recorder").count { it == "wrong" })
+
+        hub.addIntegration(hub.configs.single().copy(password = "no"))
+        withTimeout(40_000) { hub.integrations.first { i -> (i.single().health as? IntegrationHealth.Failed)?.wrongLogin == true } }
+        assertEquals(1, told("rtsp_recorder").count { it == "wrong" })
+    }
+
+    @Test fun recordersWithTheirOwnProtocol() = live {
+        for ((kind, port, names, heard) in listOf(
+            Quad(IntegrationKind.DVRIP, 34568, listOf("Shop", "Camera 2", "Store"), "Extra1 2"),
+            Quad(IntegrationKind.REOLINK, 9001, listOf("Camera 1", "Camera 2"), "small 2"),
+            Quad(IntegrationKind.ESEE, 8102, listOf("Camera 1", "Camera 2"), "stream 1 of 1"),
+        )) {
+            hub.addIntegration(IntegrationConfig("", kind, "Recorder", "127.0.0.1", port = port, username = "admin", password = "cam123"))
+            val l = withTimeout(20_000) { hub.cameras.first { it.size == names.size } }
+            assertEquals(names, l.map { it.name }, "$kind")
+            extras(l.last()).set("quality", 1)
+            val last = withTimeout(10_000) { hub.cameras.first { c -> c.lastOrNull()?.streamUrl?.endsWith("/small") == true } }.last()
+            assertEquals(l.dropLast(1).map { it.streamUrl }, hub.cameras.value.dropLast(1).map { it.streamUrl })
+            val watching = scope.launch { CameraFrames.of(http, last, CameraStreamKind.MJPEG).collect { } }
+            withTimeout(15_000) { while (heard !in told(kind.name.lowercase())) delay(200) }
+            watching.cancel()
+            hub.removeIntegration(hub.configs.single().id)
+            withTimeout(10_000) { hub.cameras.first { it.isEmpty() } }
+        }
+    }
+    private data class Quad(val kind: IntegrationKind, val port: Int, val names: List<String>, val heard: String)
+
     @Test fun esee() = live {
         val d = camera(IntegrationKind.ESEE, 8096, "admin", "cam123")
         val watching = scope.launch { CameraFrames.of(http, d, CameraStreamKind.MJPEG).collect { } }
@@ -326,6 +419,8 @@ class RawCamerasLiveTest {
         }
         assertEquals(listOf(FoundCameraKind.DOORBIRD), search(CameraProbeOptions(webPort = 8095)).map { it.kind })
         for (p in listOf(8096, 8097)) assertEquals(listOf(FoundCameraKind.ESEE), search(CameraProbeOptions(webPort = p)).map { it.kind }, "$p")
+        assertEquals(listOf(FoundCameraKind.HIKVISION), search(CameraProbeOptions(webPort = 8100)).map { it.kind })
+        assertEquals(listOf(FoundCameraKind.DAHUA), search(CameraProbeOptions(webPort = 8101)).map { it.kind })
         // Other web servers, one of which asks for a login.
         for (p in listOf(8084, 8092, 8099)) assertEquals(emptyList(), search(CameraProbeOptions(webPort = p)), "$p")
         val fixed = listOf(FoundCameraKind.SONY to 8098, FoundCameraKind.AMBARELLA to 7878, FoundCameraKind.SCOPE to 8031, FoundCameraKind.SCOPE to 1000).map { FixedAddress(it.first, "127.0.0.1", it.second) }

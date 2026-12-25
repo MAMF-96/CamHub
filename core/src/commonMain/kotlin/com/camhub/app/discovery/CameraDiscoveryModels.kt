@@ -27,6 +27,9 @@ enum class FoundCameraKind(val label: String, val priority: Int, val integration
     DVRIP("XMEye", 3, IntegrationKind.DVRIP),
     REOLINK("Reolink", 3, IntegrationKind.REOLINK),
     ESEE("EseeCloud", 3, IntegrationKind.ESEE),
+    // Above ONVIF: that is off in most of its recorders, and wants a login of its own.
+    HIKVISION("Hikvision", 6, IntegrationKind.HIKVISION),
+    DAHUA("Dahua", 3, IntegrationKind.DAHUA),
     SCOPE("Scope", 8, IntegrationKind.SCOPE),
     DOORBIRD("DoorBird", 8, IntegrationKind.DOORBIRD),
     AMBARELLA("Action camera", 9, IntegrationKind.AMBARELLA),

@@ -111,6 +111,9 @@ internal class ReolinkLink(private val conn: TcpConnection) {
     private var key = ByteArray(0)
     var name: String? = null
         private set
+    /** How many cameras the recorder has room for; 1 = a camera. */
+    var channels = 1
+        private set
 
     private suspend fun send(command: Int, xml: String, channel: Int, aes: Boolean = true, extension: String = "", small: Boolean = false) = writing.withLock {
         fun code(s: String) = s.encodeToByteArray().let { if (it.isEmpty()) it else if (aes) Reolink.aes(key, it, true) else Reolink.scramble(it, channel) }
@@ -132,25 +135,27 @@ internal class ReolinkLink(private val conn: TcpConnection) {
         val reply = withTimeoutOrNull(6_000) { var m = Reolink.read(conn); while (m.command != Reolink.LOGIN) m = Reolink.read(conn); m } ?: throw CameraHttpException("The camera didn't answer the login")
         if (reply.status == 401) throw LoginRefusedException()
         if (reply.status !in OK) throw CameraHttpException("The camera refused the login (${reply.status})")
-        name = Reolink.xmlValue(xmlOf(reply.body, reply.channel), "deviceName") ?: Reolink.xmlValue(xmlOf(reply.body, reply.channel), "typeInfo")
+        val info = xmlOf(reply.body, reply.channel)
+        name = Reolink.xmlValue(info, "deviceName") ?: Reolink.xmlValue(info, "typeInfo")
+        channels = Reolink.xmlValue(info, "channelNum")?.toIntOrNull() ?: 1
     }
 
     private fun xmlOf(b: ByteArray, channel: Int): String =
         sequenceOf({ Reolink.aes(key, b, false) }, { Reolink.scramble(b, channel) }, { b }).map { it().decodeToString() }.firstOrNull { it.startsWith("<?xml") }.orEmpty()
 
-    suspend fun startVideo(small: Boolean) =
-        send(Reolink.VIDEO, "$XML<body>\n<Preview version=\"1.1\">\n<channelId>0</channelId>\n<handle>${if (small) 256 else 0}</handle>\n<streamType>${if (small) "subStream" else "mainStream"}</streamType>\n</Preview>\n</body>\n", 1, small = small)
+    suspend fun startVideo(small: Boolean, channel: Int = 0) =
+        send(Reolink.VIDEO, "$XML<body>\n<Preview version=\"1.1\">\n<channelId>$channel</channelId>\n<handle>${if (small) 256 else 0}</handle>\n<streamType>${if (small) "subStream" else "mainStream"}</streamType>\n</Preview>\n</body>\n", channel + 1, small = small)
 
-    suspend fun stopVideo(small: Boolean) =
-        send(Reolink.VIDEO_STOP, "$XML<body>\n<Preview version=\"1.1\">\n<channelId>0</channelId>\n<handle>${if (small) 256 else 0}</handle>\n</Preview>\n</body>\n", 1, small = small)
+    suspend fun stopVideo(small: Boolean, channel: Int = 0) =
+        send(Reolink.VIDEO_STOP, "$XML<body>\n<Preview version=\"1.1\">\n<channelId>$channel</channelId>\n<handle>${if (small) 256 else 0}</handle>\n</Preview>\n</body>\n", channel + 1, small = small)
 
     suspend fun ping() = send(Reolink.PING, "", Reolink.HOST_CHANNEL)
 
     /** left, right, up, down, zoomInc, zoomDec or stop. */
-    suspend fun turn(command: String) {
+    suspend fun turn(command: String, channel: Int = 0) {
         send(
-            Reolink.PTZ, "$XML<body>\n<PtzControl version=\"1.1\">\n<channelId>0</channelId>\n<speed>32</speed>\n<command>$command</command>\n</PtzControl>\n</body>\n", 1,
-            extension = "$XML<Extension version=\"1.1\">\n<channelId>0</channelId>\n</Extension>\n",
+            Reolink.PTZ, "$XML<body>\n<PtzControl version=\"1.1\">\n<channelId>$channel</channelId>\n<speed>32</speed>\n<command>$command</command>\n</PtzControl>\n</body>\n", channel + 1,
+            extension = "$XML<Extension version=\"1.1\">\n<channelId>$channel</channelId>\n</Extension>\n",
         )
         val r = withTimeoutOrNull(3_000) { var m = Reolink.read(conn); while (m.command != Reolink.PTZ) m = Reolink.read(conn); m }
         if (r != null && r.status !in OK) throw CameraHttpException("The camera can't do that (${r.status})")
@@ -183,7 +188,7 @@ internal suspend fun <T> withReolink(url: String, block: suspend (ReolinkLink) -
 }
 
 fun reolinkFrames(url: String): Flow<ByteArray> = channelFlow {
-    val small = CameraAddress(url, Reolink.PORT).path == SMALL_VIDEO
+    val (small, channel) = CameraAddress(url, Reolink.PORT).let { it.small to it.channel }
     withReolink(url) { link ->
         val media = ReolinkMedia()
         val pictures = VideoPictures()
@@ -191,7 +196,7 @@ fun reolinkFrames(url: String): Flow<ByteArray> = channelFlow {
         RtspJpegActivity.mark(url)
         try {
             watchingPictures({ last }) {
-                link.startVideo(small)
+                link.startVideo(small, channel)
                 val alive = launch { while (true) { delay(20_000); link.ping() } }
                 try {
                     while (true) media.feed(link.media()).forEach { unit ->
@@ -201,7 +206,7 @@ fun reolinkFrames(url: String): Flow<ByteArray> = channelFlow {
                     @Suppress("UNREACHABLE_CODE") Unit
                 } finally {
                     alive.cancel()
-                    withContext(NonCancellable) { withTimeoutOrNull(300) { runCatching { link.stopVideo(small) } } }
+                    withContext(NonCancellable) { withTimeoutOrNull(300) { runCatching { link.stopVideo(small, channel) } } }
                 }
             }
         } finally {

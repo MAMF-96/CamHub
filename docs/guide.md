@@ -5,6 +5,7 @@
 **On this page:**
 [Install](#install-the-app) ·
 [Add a camera](#add-a-camera) ·
+[Connect a recorder](#connect-a-recorder-dvr-or-nvr) ·
 [Watch](#watch-your-cameras) ·
 [The camera page](#the-camera-page) ·
 [Photos and videos](#photos-and-videos) ·
@@ -57,6 +58,41 @@ If the app does not find it: **Settings → Add by hand**. Choose your kind of c
 Each kind has a short hint about what to enter.
 
 You find the camera's address in its own app or in your router. It looks like `192.168.1.50`.
+
+<br clear="all">
+
+---
+
+## Connect a recorder (DVR or NVR)
+
+<img src="images/recorder.jpg" width="270" align="right" alt="All cameras of a recorder on the Cameras page">
+
+A recorder is the box your wired cameras are plugged into. Add the box once, and **all its cameras appear at once**, each with its own name.
+
+1. **Be at home**, with the phone on the same network as the recorder.
+2. Tap **Add camera**. The app finds the recorder and shows “Wants a password”.
+3. Tap **Enter password**. User name: usually `admin`. Password: the one that **unlocks the recorder on its own screen**.
+
+<img src="images/login.jpg" width="300" alt="The app asks for the recorder's user name and password">
+
+**It is not the password of an app account**, like Hik-Connect, DMSS or XMEye. Forgotten? Ask whoever installed the recorder.
+Don't guess: after a few wrong ones the recorder locks itself for a while.
+
+**Not found?** Look up the address on the recorder's own screen, in the menu under **Network**. Then **Settings → Add by hand**, and choose:
+
+| Your recorder | Choose |
+|---|---|
+| Hikvision, HiLook, or you use the app Hik-Connect | Hikvision recorder |
+| Dahua, Amcrest, many of Lorex, or you use the app DMSS | Dahua recorder |
+| You use the app XMEye or iCSee | XMEye / iCSee camera or recorder |
+| You use the app EseeCloud or IP Pro | EseeCloud camera or recorder |
+| Reolink | Reolink camera or recorder |
+| **Any other brand**: Uniview, TVT, Hanwha, Swann, Annke… | IP camera or other recorder |
+
+For “any other brand” the app asks the recorder what it has, and tries the usual addresses of many makers. In the recorder's network menu, **ONVIF** or **RTSP** has to be switched on.
+
+**What you can do with these cameras:** watch live, get motion alerts and time-lapse (when the recorder gives still pictures), choose HD or SD (Hikvision, Dahua, XMEye, EseeCloud, Reolink).
+**What does not work yet:** playing back the recorder's own recordings, and watching from outside your home.
 
 <br clear="all">
 
@@ -234,6 +270,12 @@ The app asks only when it needs something. You can say no; only that one functio
 **The app does not find my camera**
 Is it on, and close? Is the phone on the *same* Wi-Fi as the camera, not on the guest Wi-Fi? Close the maker's app.
 Then look in **Settings → Scan now → What is on this Wi-Fi**. If the camera is listed there, there is often a hint about what to switch on in its own app.
+
+**My recorder (DVR, NVR) is not found**
+Is the phone at home, on the network the recorder is plugged into? Then add it by hand: [how to connect a recorder](#connect-a-recorder-dvr-or-nvr). From outside your home it does not work: Cam Hub does not use the maker's cloud.
+
+**The recorder is there, but a camera is missing or stays black**
+Cameras without a picture are left out until they have one. Black in the big view: switch on **RTSP** in the recorder's network menu.
 
 **It wants a password**
 Use the one from the camera's own app, not the one of your home Wi-Fi. “Camera Wi-Fi password” means the Wi-Fi the camera makes itself; look in its booklet or on a sticker.

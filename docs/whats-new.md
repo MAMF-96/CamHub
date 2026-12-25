@@ -1,5 +1,11 @@
 # What's new
 
+## 1.9.0
+
+- Recorders (DVR, NVR, XVR): all their cameras at once. Hikvision (the ones in the Hik-Connect app), Dahua, Amcrest, Lorex, Uniview, Reolink, XMEye, EseeCloud, and most others with ONVIF or RTSP.
+- A wrong password no longer locks a recorder: the app stops trying after the first few.
+- Not tried on a real recorder yet, only on simulated ones. [Tell us](https://github.com/MAMF-96/CamHub/issues) how yours does.
+
 ## 1.8.0
 
 - The app looks for new versions by itself and installs them when you say yes.

@@ -43,15 +43,19 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** One camera with a protocol of its own, whose pictures arrive as JPEG through [mjpegFrames] at [url]. */
 abstract class RawCameraIntegration(config: IntegrationConfig, logger: DebugLogger, private val scheme: String, intervalMs: Long = 10_000) : PollingIntegration(config, logger, intervalMs) {
     protected val cameraId = config.deviceId("camera")
+    /** Cameras of a recorder, counted from 0, with their names; empty = a single camera. */
+    protected var channels = emptyList<String>()
     /** Set by the "Picture quality" control of cameras with two videos; until the app restarts. */
-    protected var small = false
-    protected val url: String get() = withCredentials(
-        "$scheme://${config.host}:${config.port}" + if (small) "/$SMALL_VIDEO" else "",
+    private val small = MutableStateFlow(emptySet<Int>())
+    protected fun idOf(channel: Int) = if (channel == 0) cameraId else cameraId + (channel + 1)
+    protected val url: String get() = url(0)
+    protected fun url(channel: Int): String = withCredentials(
+        "$scheme://${config.host}:${config.port}" + videoPath(channel, channel in small.value),
         // Most of these know no user name in their own app.
         config.username.ifBlank { if (config.password.isEmpty()) "" else "admin" }, config.password,
     )
-    private var ptz: CameraPtz? = null
-    private var extras: ExtraCamera? = null
+    private val ptz = mutableMapOf<String, CameraPtz>()
+    private val extras = mutableMapOf<String, ExtraCamera>()
 
     /** Makes sure the camera answers (and accepts the login). Not called while its picture runs: many serve one client only. */
     protected abstract suspend fun check()
@@ -62,25 +66,33 @@ abstract class RawCameraIntegration(config: IntegrationConfig, logger: DebugLogg
     )
 
     override suspend fun poll(): List<SmartDevice> {
-        if (!RtspJpegActivity.isActive(url)) check()
-        return listOf(camera())
+        if (each.none { RtspJpegActivity.isActive(url(it)) }) check()
+        return if (channels.size < 2) listOf(camera()) else channels.mapIndexed { i, name -> camera().copy(id = idOf(i), name = name, nameAr = name, streamUrl = url(i)) }
     }
 
-    protected fun offer(p: CameraPtz) { if (ptz == null) { ptz = p; PtzCameras.register(cameraId, p) } }
-    protected fun offer(e: ExtraCamera) { if (extras == null) { extras = e; CameraExtras.register(cameraId, e) } }
-    protected val offered get() = extras != null
+    protected fun offer(p: CameraPtz, channel: Int = 0) { idOf(channel).let { id -> if (id !in ptz) { ptz[id] = p; PtzCameras.register(id, p) } } }
+    protected fun offer(e: ExtraCamera, channel: Int = 0) { idOf(channel).let { id -> if (id !in extras) { extras[id] = e; CameraExtras.register(id, e) } } }
+    protected val offered get() = cameraId in extras
+
+    /** Names for [count] cameras, where the recorder has none. */
+    protected fun numbered(count: Int, names: List<String> = emptyList()) =
+        if (count < 2) emptyList() else List(count.coerceAtMost(64)) { i -> names.getOrNull(i)?.trim()?.ifEmpty { null } ?: "Camera ${i + 1}" }
+    protected val each get() = 0..channels.lastIndex.coerceAtLeast(0)
 
     /** "Picture quality" for cameras with two videos. */
-    protected fun offerQuality() {
-        if (offered) return
-        fun controls() = listOf(ExtraControl.Choice("quality", "Picture quality", "جودة الصورة", listOf(0 to "HD", 1 to "SD"), if (small) 1 else 0))
-        offer(ExtraCamera(controls(), read = ::controls) { _, v -> small = v == 1; _devices.value = _devices.value.map { it.copy(streamUrl = url) } })
+    protected fun offerQuality() = each.forEach { c ->
+        if (idOf(c) in extras) return@forEach
+        fun controls() = listOf(ExtraControl.Choice("quality", "Picture quality", "جودة الصورة", listOf(0 to "HD", 1 to "SD"), if (c in small.value) 1 else 0))
+        offer(ExtraCamera(controls(), read = ::controls) { _, v ->
+            small.update { if (v == 1) it + c else it - c }
+            _devices.update { l -> l.map { if (it.id == idOf(c)) it.copy(streamUrl = url(c)) else it } }
+        }, c)
     }
 
     override suspend fun stop() {
         super.stop()
-        ptz?.let { PtzCameras.unregister(cameraId, it) }; ptz = null
-        extras?.let { CameraExtras.unregister(cameraId, it) }; extras = null
+        ptz.forEach { (id, p) -> PtzCameras.unregister(id, p) }; ptz.clear()
+        extras.forEach { (id, e) -> CameraExtras.unregister(id, e) }; extras.clear()
     }
 
     override suspend fun send(device: SmartDevice, command: DeviceCommand): Result<Unit> = Result.failure(UnsupportedOperationException("Not supported"))
@@ -156,17 +168,17 @@ class JieliIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
 
 class DvripIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "dvrip", intervalMs = 15_000) {
     override suspend fun check() {
-        withDvrip(url) { }
+        channels = withDvrip(url) { l -> numbered(l.channels, if (l.channels > 1) l.channelNames() else emptyList()) }
         offerQuality()
-        offer(object : CameraPtz {
+        each.forEach { c -> offer(object : CameraPtz {
             private var moving: String? = null
             override suspend fun move(pan: Float, tilt: Float, zoom: Float) {
-                val c = NAMES[ptzDirection(pan, tilt, zoom) ?: return stop()]
-                moving = c
-                withDvrip(url) { it.turn(c, start = true) }
+                val way = NAMES[ptzDirection(pan, tilt, zoom) ?: return stop()]
+                moving = way
+                withDvrip(url) { it.turn(way, start = true, channel = c) }
             }
-            override suspend fun stop() { moving?.let { c -> withDvrip(url) { it.turn(c, start = false) } } }
-        })
+            override suspend fun stop() { moving?.let { way -> withDvrip(url) { it.turn(way, start = false, channel = c) } } }
+        }, c) }
     }
 
     // Whether it has a microphone only shows once it is heard.
@@ -179,12 +191,12 @@ class ReolinkIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCa
     private var model: String? = null
 
     override suspend fun check() {
-        withReolink(url) { model = it.name }
+        withReolink(url) { model = it.name; channels = numbered(it.channels) }
         offerQuality()
-        offer(object : CameraPtz {
-            override suspend fun move(pan: Float, tilt: Float, zoom: Float) { NAMES[ptzDirection(pan, tilt, zoom) ?: return stop()].let { c -> withReolink(url) { it.turn(c) } } }
-            override suspend fun stop() = withReolink(url) { it.turn("stop") }
-        })
+        each.forEach { ch -> offer(object : CameraPtz {
+            override suspend fun move(pan: Float, tilt: Float, zoom: Float) { NAMES[ptzDirection(pan, tilt, zoom) ?: return stop()].let { c -> withReolink(url) { it.turn(c, ch) } } }
+            override suspend fun stop() = withReolink(url) { it.turn("stop", ch) }
+        }, ch) }
     }
 
     override fun camera() = super.camera().copy(model = model)
@@ -262,6 +274,8 @@ class RawCameraProbe(private val o: CameraProbeOptions) : VendorCameraProbe {
             reolink && runCatchingCancellable { withTcp(host, o.reolinkPort) { Reolink.nonce(it) } }.isSuccess -> FoundCamera.of(FoundCameraKind.REOLINK, host, o.reolinkPort, "Reolink camera")
             jieli && runCatchingCancellable { Jieli.answers(host, o.jieliPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.JIELI, host, o.jieliPort, "Jieli camera")
             web && runCatchingCancellable { DoorBird.looksLike(host, o.webPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.DOORBIRD, host, o.webPort, "DoorBird")
+            web && runCatchingCancellable { Dahua.looksLike(host, o.webPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.DAHUA, host, o.webPort, "Dahua $host")
+            web && runCatchingCancellable { Hikvision.looksLike(host, o.webPort) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.HIKVISION, host, o.webPort, "Hikvision $host")
             web && runCatchingCancellable { Esee.looksLike(CameraAddress("esee://$host:${o.webPort}", o.webPort)) }.getOrDefault(false) -> FoundCamera.of(FoundCameraKind.ESEE, host, o.webPort, "EseeCloud camera")
             else -> null
         }
@@ -279,7 +293,7 @@ class ScopeIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
 
 class EseeIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "esee", intervalMs = 20_000) {
     override suspend fun check() {
-        if (!Esee.answers(CameraAddress(url, Esee.PORT))) throw CameraHttpException("No EseeCloud camera here")
+        channels = numbered(Esee.cameras(CameraAddress(url, Esee.PORT)) ?: throw CameraHttpException("No EseeCloud camera here"))
         offerQuality()
     }
 

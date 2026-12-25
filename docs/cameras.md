@@ -6,7 +6,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 
 | Kind | For | Default port |
 |---|---|---|
-| IP camera (`CAMERA`) | ONVIF, RTSP, MJPEG and snapshot (JPEG) Wi-Fi cameras | 80 |
+| IP camera or other recorder (`CAMERA`) | ONVIF, RTSP, MJPEG and snapshot (JPEG) cameras; recorders of any brand with ONVIF or RTSP, see below | 80 |
 | V720 camera (AP) (`V720`) | Naxclow V720 and A9 mini cameras in hotspot mode, experimental | 6123 (host 192.168.169.1) |
 | PV camera (LawMate) (`PV_NOVATEK`) | LawMate PV-series cameras (PV-CC10W coffee cup) | 80 (host 192.168.1.254) |
 | Z-IoT camera (AP) (`ZIOT`) | Z-IOT CAM mini cameras (X5…) in hotspot mode, experimental | 7070 (host 192.168.1.1) |
@@ -15,13 +15,33 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 | XMEye camera (`DVRIP`) | Xiongmai cameras and recorders (XMEye, iCSee) | 34567 |
 | GoPro (`GOPRO`) | HERO5, HERO7, HERO9 and others on their own Wi-Fi | 80 (host 10.5.5.9) |
 | HTC RE (`HTC_RE`) | The first HTC RE (2014), over Bluetooth and Wi-Fi Direct, see below | 9000 (host `bluetooth`) |
-| Reolink (`REOLINK`) | Mains-powered Reolink cameras | 9000 |
+| Reolink (`REOLINK`) | Reolink recorders and mains-powered cameras | 9000 |
 | Ear scope / borescope (`SCOPE`) | Wi-Fi ear scopes, borescopes and microscopes on their own hotspot; the port tells the type, see below | 8032 |
 | Action camera (`AMBARELLA`) | SJCAM SJ8 Pro, Xiaomi Yi and others with an Ambarella chip, on their own Wi-Fi | 7878 (host 192.168.42.1) |
 | Sony camera (`SONY`) | Alpha, RX, HX, QX, Action Cam with the Camera Remote API (Smart Remote), on their own Wi-Fi | 8080, Action Cam 10000 (host 192.168.122.1) |
 | EseeCloud camera (`ESEE`) | Cameras and recorders of the EseeCloud and IP Pro apps (dvr163) | 80 |
 | DoorBird (`DOORBIRD`) | DoorBird door stations | 80 |
+| Hikvision recorder (`HIKVISION`) | Hikvision DVRs and NVRs over ISAPI, see below | 80 |
+| Dahua recorder (`DAHUA`) | Dahua recorders, also sold as Amcrest and Lorex, over their HTTP API, see below | 80 |
 | go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554, JPEG stills | 1984 |
+
+## Recorders (DVR, NVR, XVR)
+
+One entry gives one camera per channel. None was ever tried on a real recorder, only against the simulators in `tools/camera-sim`.
+
+| Kind | How the cameras are found | Live view | Stills | Turning |
+|---|---|---|---|---|
+| Hikvision | ISAPI: wired inputs and IP channels, with names; those without a picture are left out | RTSP, HD or SD | yes | yes, where the recorder says it can (untested) |
+| Dahua | `ChannelTitle`; those with video loss are left out | RTSP on 554, HD or SD | yes | no |
+| ONVIF (kind "IP camera or other recorder") | one per video source | RTSP | when offered | yes |
+| RTSP only (same kind) | the first known address pattern that answers, cameras 1 to 64 | RTSP on 554 or 8554 | no | no |
+| XMEye, Reolink | number of channels from the login; those without a camera stay black | own protocol, HD or SD | from the video | yes |
+| EseeCloud | number of channels, "bubble" type only | own protocol, HD or SD | from the video | no |
+
+- Known RTSP patterns: Hikvision, Dahua, Uniview, TVT, Reolink, Raysharp / older Swann, Xiongmai / Longse, Hanwha, Axis, GeoVision. They come from community lists.
+- Another pattern: protocol RTSP and a stream path with `{n}` for the number of the camera, for example `/live/ch{n}/main`. With a port of its own: `rtsp://192.168.1.60:8554/ch{n}`.
+- HTTP and RTSP have to be on in the recorder. Recordings on it are not shown.
+- Wrong passwords: at most a few are sent, then the same one not again for 10 minutes.
 
 ## IP, ONVIF and MJPEG
 
@@ -52,7 +72,7 @@ None of these was ever tried on a real camera, only against `tools/camera-sim/ra
 |---|---|---|
 | PPPP | Video, battery, light, night IR, turning, restart | Sound; models on port 20190 |
 | Jieli | JPEG video | Models that send H.264; controls |
-| XMEye | H.264 video (H.265 built in, untried), G.711 sound, turning, HD/SD | Recorders with several cameras: the first only |
+| XMEye | H.264 video (H.265 built in, untried), G.711 sound, turning, HD/SD, several cameras of a recorder | Recordings |
 | Reolink | H.264 video (H.265 built in, untried), turning, HD/SD | Sound; battery models (they use another way in) |
 | GoPro | Preview, battery, record, photo, mode, files on the card | Sound; switching it on over Bluetooth: turn on its wireless by hand. HERO7 White and Silver may have no preview. A HERO5 may ask to be paired once in GoPro's app |
 
@@ -77,7 +97,7 @@ None of these was ever tried on a real camera, only against `tools/camera-sim/mo
 | Ear scopes, borescopes | Picture; battery of Soulear and EarVision types | Light brightness, buttons on the handle. EarVision types with a hidden hotspot, which their app opens over Bluetooth |
 | Action camera | Battery, photo, record. The picture is RTSP and was not simulated | Files on the card, settings |
 | Sony | Picture, battery, photo, record | Zoom, settings, files on the card |
-| EseeCloud | H.264 video (H.265 built in, untried), G.711 sound, HD/SD | Recorders with several cameras: the first only |
+| EseeCloud | H.264 video (H.265 built in, untried), G.711 sound, HD/SD, several cameras of a "bubble" recorder | Several cameras of a "livestream" recorder: the first only |
 | DoorBird | Picture, sound, talking, light | Opening the door, left out on purpose: the app has no lock of its own |
 
 Types of scopes, by port:
