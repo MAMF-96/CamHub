@@ -42,8 +42,11 @@ adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
 ok = tap("Settings", APP, 120) 
 # It may have found the release by itself; then there is nothing to check.
 got = ok and tap(["Update", "Check now"], APP, 90)
-if got == "Check now": time.sleep(5); got = tap("Update", APP, 60)
-ok = bool(got)
+for _ in range(4):
+    if got != "Check now": break
+    # A slow emulator may miss its time.
+    time.sleep(5); got = tap(["Update", "Check now"], APP, 60)
+ok = got == "Update"
 picture("1-app")
 ok = ok and tap("Update", "packageinstaller", 120)
 for i in range(30 if ok else 0):

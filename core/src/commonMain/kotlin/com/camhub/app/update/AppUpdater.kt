@@ -3,6 +3,7 @@ package com.camhub.app.update
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.storage.PreferencesStorage
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
@@ -101,6 +102,8 @@ class AppUpdater(
 
     private suspend fun latest(): AppRelease? {
         val r = http.get("https://api.github.com/repos/$REPO/releases/latest") {
+            // The client is made for cameras in the same house.
+            timeout { requestTimeoutMillis = 30_000; connectTimeoutMillis = 15_000; socketTimeoutMillis = 30_000 }
             header("User-Agent", "CamHub"); header("Accept", "application/vnd.github+json")
         }
         if (r.status == HttpStatusCode.NotFound) return null // nothing released yet

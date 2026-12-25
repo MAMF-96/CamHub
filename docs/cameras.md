@@ -21,6 +21,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 | Sony camera (`SONY`) | Alpha, RX, HX, QX, Action Cam with the Camera Remote API (Smart Remote), on their own Wi-Fi | 8080, Action Cam 10000 (host 192.168.122.1) |
 | EseeCloud camera (`ESEE`) | Cameras and recorders of the EseeCloud and IP Pro apps (dvr163) | 80 |
 | DoorBird (`DOORBIRD`) | DoorBird door stations | 80 |
+| Ring (`RING`) | Ring doorbells and cameras, over Ring's servers and your Ring account | - |
 | Hikvision recorder (`HIKVISION`) | Hikvision DVRs and NVRs over ISAPI, see below | 80 |
 | Dahua recorder (`DAHUA`) | Dahua recorders, also sold as Amcrest and Lorex, over their HTTP API, see below | 80 |
 | go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554, JPEG stills | 1984 |
@@ -103,6 +104,7 @@ None of these was ever tried on a real camera, only against `tools/camera-sim/mo
 | Action camera | Battery, photo, record. The picture is RTSP and was not simulated | Files on the card, settings |
 | Sony | Picture, battery, photo, record | Zoom, settings, files on the card |
 | EseeCloud | H.264 video (H.265 built in, untried), G.711 sound, HD/SD, several cameras of a "bubble" recorder | Several cameras of a "livestream" recorder: the first only |
+| Ring | Live picture and sound (WebRTC), stills at most every 10 s, battery, ring and motion alerts (its event list, read every 8 s while an alert is on). Protocol from [ring-client-api](https://github.com/dgreif/ring) | Talking, light, siren, saved videos |
 | DoorBird | Picture, sound, talking, light | Opening the door, left out on purpose: the app has no lock of its own |
 
 Types of scopes, by port:

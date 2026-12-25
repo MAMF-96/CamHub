@@ -37,8 +37,11 @@ fun SmartDevice.feedMode(): CameraStreamKind? = when {
     else -> null
 }
 
+/** Its live picture runs over the maker's servers and wakes a camera with a battery: only for somebody who looks at it. */
+val SmartDevice.liveIsCostly: Boolean get() = streamUrl?.startsWith("ring://") == true
+
 /** Like [feedMode], but an RTSP / HLS camera with a snapshot address counts too: good enough for watching unattended. */
-fun SmartDevice.watchMode(): CameraStreamKind? = feedMode() ?: CameraStreamKind.SNAPSHOT.takeIf { isOnline && snapshotUrl != null }
+fun SmartDevice.watchMode(): CameraStreamKind? = feedMode()?.takeIf { !liveIsCostly } ?: CameraStreamKind.SNAPSHOT.takeIf { isOnline && snapshotUrl != null }
 
 sealed interface CameraFrame {
     class Picture(val jpeg: ByteArray) : CameraFrame
@@ -79,9 +82,12 @@ object CameraFrames {
     }
 
     private fun open(k: Key, credentialHost: String): SharedFlow<CameraFrame> = flow {
+        // Every try may wake a camera that lives on a battery.
+        val costly = k.mode == CameraStreamKind.MJPEG && k.url.startsWith("ring://")
+        var tries = 0
         while (true) {
             try {
-                if (k.mode == CameraStreamKind.MJPEG) mjpegFrames(k.http, k.url, credentialHost).collect { emit(CameraFrame.Picture(it)) }
+                if (k.mode == CameraStreamKind.MJPEG) mjpegFrames(k.http, k.url, credentialHost).collect { tries = 0; emit(CameraFrame.Picture(it)) }
                 else emit(CameraFrame.Picture(fetchSnapshot(k.http, k.url, credentialHost = credentialHost)))
             } catch (e: CancellationException) {
                 throw e
@@ -90,7 +96,7 @@ object CameraFrames {
                 // A few more and the camera locks the account. A new password is a new address, and starts at once.
                 if (e is LoginRefusedException) delay(600_000)
             }
-            delay(if (k.mode == CameraStreamKind.MJPEG) 3_000 else 1_000)
+            delay(if (costly) listOf(3_000L, 10_000L, 30_000L, 60_000L)[tries++.coerceAtMost(3)] else if (k.mode == CameraStreamKind.MJPEG) 3_000 else 1_000)
         }
     }.buffer(8, BufferOverflow.DROP_OLDEST).shareIn(scope, SharingStarted.WhileSubscribed(replayExpirationMillis = 0), replay = 1)
 }

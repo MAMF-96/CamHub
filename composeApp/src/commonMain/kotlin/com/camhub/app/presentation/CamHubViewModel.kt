@@ -1,5 +1,6 @@
 package com.camhub.app.presentation
 
+import com.camhub.app.integration.camera.RingSignIn
 import com.camhub.app.guard.GuardSettings
 import com.camhub.app.guard.CameraWatch
 import androidx.lifecycle.ViewModel
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 
 enum class AppTab { CAMERAS, SETTINGS }
@@ -193,6 +195,8 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     fun setLogin(id: String, user: String, password: String) = viewModelScope.launch {
         hub.configs.firstOrNull { it.id == id }?.let { hub.addIntegration(it.copy(username = user, password = password)) }
     }
+    /** Goes on when the dialog closes: half of it would leave a phone signed in that nobody knows of. */
+    suspend fun addRing(signIn: RingSignIn, end: String, id: String?): Result<Unit> = viewModelScope.async { hub.addRing(signIn, end, id) }.await()
     fun setIntegrationEnabled(id: String, on: Boolean) = viewModelScope.launch { hub.setIntegrationEnabled(id, on) }
 
     fun updateDevice(id: String, name: String?, room: RoomId?) = viewModelScope.launch {

@@ -24,6 +24,8 @@ import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.JieliIntegration
 import com.camhub.app.integration.camera.PpppIntegration
 import com.camhub.app.integration.camera.ReolinkIntegration
+import com.camhub.app.integration.camera.RingIntegration
+import com.camhub.app.integration.camera.RingSignIn
 import com.camhub.app.integration.camera.ZiotIntegration
 import com.camhub.app.integration.camera.pv.PvIntegration
 import com.camhub.app.integration.camera.runCatchingCancellable
@@ -140,6 +142,7 @@ class CameraHub(
         IntegrationKind.DOORBIRD -> DoorBirdIntegration(c, logger, http)
         IntegrationKind.HIKVISION -> HikvisionIntegration(c, logger, http)
         IntegrationKind.DAHUA -> DahuaIntegration(c, logger, http)
+        IntegrationKind.RING -> RingIntegration(c, logger, http, storage)
         IntegrationKind.GO2RTC -> Go2RtcIntegration(c, logger, http)
     }
 
@@ -186,6 +189,16 @@ class CameraHub(
         there == null
     }
 
+    /** [end]: where Ring's sign-in page ended. [id]: the account that has to sign in again, null = a new one. */
+    suspend fun addRing(signIn: RingSignIn, end: String, id: String?): Result<Unit> = runCatchingCancellable {
+        val token = signIn.finish(http, end)
+        val old = configs.firstOrNull { it.id == id }
+        val c = (old ?: IntegrationConfig("", IntegrationKind.RING, "Ring", IntegrationKind.RING.defaultHost)).copy(username = signIn.phone, enabled = true)
+        storage.writeBlob(RingIntegration.tokenKey(c), token)
+        addIntegration(c)
+        if (old != null && old.username != c.username) storage.writeBlob(RingIntegration.tokenKey(old), "")
+    }
+
     /** Cameras known by their ID that the router gave another address. */
     suspend fun followMoved(seen: List<FoundCamera>) = integrations.value.forEach { i ->
         val c = i.config
@@ -215,6 +228,7 @@ class CameraHub(
 
     suspend fun removeIntegration(id: String) {
         lifecycle.withLock { stopIntegration(id) }
+        configs.firstOrNull { it.id == id && it.kind == IntegrationKind.RING }?.let { storage.writeBlob(RingIntegration.tokenKey(it), "") }
         mutate { s -> s.copy(integrations = s.integrations.filterNot { it.id == id }, overrides = s.overrides.filterKeys { !it.startsWith("$id:") }) }
     }
 

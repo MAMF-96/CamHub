@@ -135,7 +135,7 @@ Anybody on the internet can then try to log in to your recorder, the video is no
 
 <img src="images/doorbell.jpg" width="250" align="right" alt="The Doorbell switch under Automatic">
 
-These work at home, without an account. Add them like any other camera.
+These work at home, without an account. Add them like any other camera. For Ring, see [below](#ring).
 
 | Your door camera | What to know |
 |---|---|
@@ -147,7 +147,31 @@ These work at home, without an account. Add them like any other camera.
 Then open it, tap **Automatic**, and switch on **Doorbell**. When somebody rings you get a notification, and a moment later a picture.
 The phone has to reach the camera: at home, or [over a VPN](#watch-away-from-home).
 
-**Ring, Nest, Blink, Arlo** only work through their own cloud. Cam Hub cannot show them yet.
+<br clear="all">
+
+### Ring
+
+<img src="images/ring.jpg" width="250" align="right" alt="Before signing in to Ring">
+
+Ring cameras only talk to Ring's own servers, so here you do need your Ring account. In return they work everywhere, not only at home.
+
+1. **Settings → Add by hand → Ring doorbell or camera**, then **Continue**.
+2. Ring's own page opens. Sign in there, with the code Ring sends you. Cam Hub does not see your password.
+3. All your Ring cameras appear by themselves.
+
+You get the live picture with sound, the battery level, photos and recording on your phone, and alerts when somebody rings or something moves
+(open the camera, tap **Automatic**, switch on **Doorbell** or **Motion alerts**). Alerts can come some seconds later than in the Ring app.
+
+Good to know:
+
+- **This is experimental.** Ring does not officially support other apps, and this has not been tried with a real Ring camera yet. It can stop working any day.
+- Not there yet: talking, the light, the siren, and Ring's saved videos. Keep the Ring app for those.
+- Live video empties the battery of a battery camera. Close the page when you are done.
+- To sign this phone out for good, open the Ring app and remove **Cam Hub** from the authorized devices.
+
+<br clear="all">
+
+**Nest, Blink, Arlo** only work through their own cloud. Cam Hub cannot show them yet.
 
 ---
 

@@ -28,7 +28,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
-private class HubPrefs : PreferencesStorage {
+internal class HubPrefs : PreferencesStorage {
     val blobs = mutableMapOf<String, String>()
     override val languageCode: StateFlow<String> = MutableStateFlow("en")
     override val isDarkTheme: StateFlow<Boolean> = MutableStateFlow(true)

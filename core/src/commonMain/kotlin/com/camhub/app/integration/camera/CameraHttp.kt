@@ -175,7 +175,7 @@ private suspend fun <T> askWithLogin(
 }
 
 /** Downloads one JPEG still. [url] may carry `user:pass@` (Basic, or Digest after a challenge). */
-suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000, credentialHost: String? = null): ByteArray = DigestHosts.inTurn(url) {
+suspend fun fetchSnapshot(http: HttpClient, url: String, timeoutMs: Long = 6_000, credentialHost: String? = null): ByteArray = if (url.startsWith("ring://")) RingAccounts.still(url) else DigestHosts.inTurn(url) {
     authenticatedGet(
         http, url, credentialHost,
         { timeout { requestTimeoutMillis = timeoutMs; connectTimeoutMillis = timeoutMs.coerceAtMost(4_000) } },
@@ -219,6 +219,7 @@ fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): 
     "htc_re" -> htcReFrames(url)
     "scope" -> scopeFrames(url)
     "esee" -> eseeFrames(url)
+    "ring" -> RingAccounts.frames(url)
     "doorbird" -> doorBirdFrames(http, url, credentialHost)
     "sony" -> sonyFrames(http, url)
     else -> httpMjpegFrames(http, url, credentialHost)

@@ -3,7 +3,7 @@
 # Cam Hub
 
 **See all your cameras in one Android app.** Home cameras, recorders (DVR and NVR) with everything connected to them, tiny battery cameras, action cameras, even ear scopes.
-No account. No cloud. No subscription. The app talks straight to your camera.
+No account. No cloud. No subscription. The app talks straight to your camera. (Only Ring cameras need their Ring account.)
 
 ### [⬇️ Download the newest version](https://github.com/MAMF-96/CamHub/releases/latest) &nbsp;·&nbsp; [📖 How to use it](docs/guide.md) &nbsp;·&nbsp; [🆕 What's new](docs/whats-new.md)
 
@@ -51,7 +51,7 @@ Stuck? The [guide](docs/guide.md#when-something-does-not-work) has short answers
 | 🏠 Home cameras | Tapo, Hikvision, Dahua, Reolink (plugged in), and most cameras with "ONVIF" on the box. Some only show the live picture |
 | 🏠 Cameras used with these apps | XMEye, iCSee, EseeCloud, IP Pro |
 | 📼 Recorders (DVR, NVR, XVR) | Hikvision (the app Hik-Connect), Dahua, Amcrest, Lorex, Uniview, Reolink, XMEye, EseeCloud, and most others with "ONVIF" or "RTSP". All connected cameras appear at once. Hikvision and Dahua also show their recordings and work away from home. [How to](docs/guide.md#connect-a-recorder-dvr-or-nvr) |
-| 🔔 Door cameras | DoorBird, Reolink, Hikvision, Dahua, Amcrest, and others with "ONVIF". Your phone tells you when somebody rings. Ring, Nest and Blink do not work yet. [How to](docs/guide.md#door-cameras) |
+| 🔔 Door cameras | DoorBird, Reolink, Hikvision, Dahua, Amcrest, and others with "ONVIF". Your phone tells you when somebody rings. **Ring** works too, with your Ring account (experimental). Nest and Blink do not work yet. [How to](docs/guide.md#door-cameras) |
 | 🔎 Tiny battery cameras | V720, A9, X5, Z-IOT CAM, LookCam, YsxLite, FtyCamPro |
 | 🏔️ Action cameras | GoPro HERO5, HERO7, HERO9, SJCAM SJ8 Pro, Xiaomi Yi, HTC RE |
 | 📷 Photo cameras | Sony Alpha, RX, HX, QX with Smart Remote |
@@ -62,14 +62,14 @@ Stuck? The [guide](docs/guide.md#when-something-does-not-work) has short answers
 | 🛠️ Home-made | ESP32-CAM, go2rtc, Frigate |
 
 **Please know:** so far only two cameras have been tried for real: a V720 (live picture and sound) and an HTC RE, which is still being improved. All other kinds were
-tested with simulated cameras. Yours should work, but it may not. Cameras that only talk to their maker's own cloud,
+tested with simulated cameras, Ring included. Yours should work, but it may not. Cameras that only talk to their maker's own cloud,
 like many Tuya and Smart Life ones, cannot work. The same goes for recorders that only talk to a cloud.
 
 ## Your pictures stay yours
 
-- Pictures go from the camera to your phone, and nowhere else.
+- Pictures go from the camera to your phone, and nowhere else. The exception is Ring: those cameras send everything over Ring's servers, whatever app you use.
 - No account, no advertising, nobody counts what you do.
-- Over the internet the app asks one thing only: GitHub, whether there is a new version. You can switch that off.
+- Over the internet the app asks one thing only: GitHub, whether there is a new version. You can switch that off. With a Ring camera it also talks to Ring.
 - Camera passwords stay on your phone. They are not encrypted there, so do not use one that you also use elsewhere.
 
 Please film only where you are allowed to, and tell the people who are in the picture.

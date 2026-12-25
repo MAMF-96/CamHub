@@ -37,6 +37,8 @@ enum class IntegrationKind(val label: String, val labelAr: String, val defaultPo
     /** dvr163 cameras and recorders. */
     ESEE("EseeCloud camera or recorder", "كاميرا أو مسجل EseeCloud", 80, "Cameras and recorders of the EseeCloud and IP Pro apps"),
     DOORBIRD("DoorBird", "جرس DoorBird", 80, "DoorBird door stations: picture, sound and talking"),
+    /** Through Ring's servers. [IntegrationConfig.username] is what Ring calls this phone; the token is kept apart, as it changes all the time. */
+    RING("Ring doorbell or camera", "جرس أو كاميرا Ring", 443, "Works everywhere, over your Ring account (experimental)", "ring.com"),
     GO2RTC("go2rtc server", "خادم go2rtc", 1984, "All cameras of a go2rtc or Frigate server at once"),
 }
 

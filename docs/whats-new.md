@@ -1,5 +1,12 @@
 # What's new
 
+## 1.11.0
+
+- Ring doorbells and cameras (experimental): live picture with sound, battery level, and alerts for ringing and motion. You sign in on Ring's own page; Cam Hub never sees your password.
+- Works with Ring at home and away. Not tried on a real Ring camera yet, so please [tell us](https://github.com/MAMF-96/CamHub/issues) how yours does.
+- The check for new versions waits longer on slow internet.
+- The download is bigger than before: Ring's live video needs an extra part.
+
 ## 1.10.0
 
 - Recordings of the recorder: pick a day, tap a time on the line, and watch. For Hikvision and Dahua recorders.

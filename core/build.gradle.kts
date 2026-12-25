@@ -32,6 +32,8 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)
+            // Live picture of Ring cameras.
+            implementation(libs.webrtc)
         }
     }
 }

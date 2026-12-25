@@ -101,8 +101,8 @@ private fun AddedCamerasSection(vm: CamHubViewModel, arabic: Boolean) {
         )
         list.forEach { st -> key(st.config.id) { IntegrationRow(st, arabic, vm, editable = true) } }
         Text(
-            if (arabic) "«إضافة كاميرا» في صفحة الكاميرات تجدها وتتصل بها وحدها. الإضافة اليدوية للعنوان والمنفذ لمن يحتاجها."
-            else "“Add camera” on the Cameras page finds and connects by itself. By hand is for when you want to enter the address yourself.",
+            if (arabic) "«إضافة كاميرا» في صفحة الكاميرات تجدها وتتصل بها وحدها. الإضافة اليدوية لكاميرات Ring، أو لمن يريد كتابة العنوان بنفسه."
+            else "“Add camera” on the Cameras page finds and connects by itself. By hand is for Ring cameras, or when you want to enter the address yourself.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         PillButton(if (arabic) "إضافة يدوية" else "Add by hand", onClick = { adding = true }, icon = Lucide.Plus)

@@ -8,7 +8,7 @@ plugins {
 }
 
 // Release version: -PcamhubVersion=1.2.3 (CI passes the tag).
-val camhubVersion = (findProperty("camhubVersion") as String?)?.removePrefix("v") ?: "1.10.0"
+val camhubVersion = (findProperty("camhubVersion") as String?)?.removePrefix("v") ?: "1.11.0"
 val camhubVersionCode = (Regex("""^\d+\.\d+\.\d+""").find(camhubVersion)?.value ?: "1.0.0").split(".").let { (a, b, c) ->
     a.toInt() * 10_000 + b.toInt() * 100 + c.toInt()
 }
@@ -76,6 +76,7 @@ kotlin {
                 implementation(libs.kotlin.test)
                 implementation(libs.androidx.test.runner)
                 implementation(libs.androidx.test.uiautomator)
+                implementation(libs.webrtc)
             }
         }
     }
@@ -91,9 +92,13 @@ android {
         targetSdk = libs.versions.android.targetSdk.get().toInt()
         versionCode = camhubVersionCode
         versionName = camhubVersion
+        // WebRTC brings native code. x86_64 is for emulators.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     packaging {
+        // Compressed: half the download.
+        jniLibs.useLegacyPackaging = true
         resources { excludes += "/META-INF/{AL2.0,LGPL2.1,INDEX.LIST,io.netty.versions.properties}" }
     }
     buildTypes {

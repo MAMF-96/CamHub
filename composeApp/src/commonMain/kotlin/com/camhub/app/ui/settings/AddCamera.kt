@@ -85,6 +85,7 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.AMBARELLA -> "كاميرات SJCAM SJ8 Pro وXiaomi Yi الرياضية وأمثالها عبر شبكة Wi-Fi الخاصة بها (تجريبي)"
     IntegrationKind.SONY -> "كاميرات Sony Alpha وRX وHX وQX وAction Cam عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.ESEE -> "كاميرات ومسجلات تطبيقي EseeCloud وIP Pro"
+    IntegrationKind.RING -> "يعمل في كل مكان عبر حسابك في Ring (تجريبي)"
     IntegrationKind.DOORBIRD -> "أجراس الباب DoorBird: صورة وصوت وتحدث"
     IntegrationKind.HIKVISION -> "كل كاميرات مسجل Hikvision دفعة واحدة، كما في تطبيق Hik-Connect"
     IntegrationKind.DAHUA -> "كل كاميرات مسجل Dahua أو Amcrest أو Lorex دفعة واحدة"
@@ -103,6 +104,7 @@ private val IntegrationKind.hotspotPrefix: String? get() = when (this) {
 fun AddCameraFlow(vm: CamHubViewModel, arabic: Boolean, onDismiss: () -> Unit) {
     var kind by remember { mutableStateOf<IntegrationKind?>(null) }
     val k = kind
+    if (k == IntegrationKind.RING) { RingDialog(vm, null, arabic, onDismiss); return }
     if (k != null) {
         IntegrationDialog(
             initial = IntegrationConfig("", k, k.label(arabic), k.defaultHost),
@@ -145,8 +147,10 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
     var loggingIn by remember { mutableStateOf(false) }
     LaunchedEffect(editing, removing, loggingIn) { onDialog(editing || removing || loggingIn) }
     val name = st.config.name
+    val ring = st.config.kind == IntegrationKind.RING
     if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
-    if (loggingIn) LoginDialog(name, st.config.username, arabic, isRe = st.config.kind == IntegrationKind.HTC_RE, isRecorder = st.config.kind == IntegrationKind.HIKVISION || st.config.kind == IntegrationKind.DAHUA, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
+    if (loggingIn && ring) RingDialog(vm, st.config, arabic) { loggingIn = false }
+    else if (loggingIn) LoginDialog(name, st.config.username, arabic, isRe = st.config.kind == IntegrationKind.HTC_RE, isRecorder = st.config.kind == IntegrationKind.HIKVISION || st.config.kind == IntegrationKind.DAHUA, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text(if (arabic) "إزالة «$name»؟" else "Remove “$name”?") },
@@ -158,21 +162,21 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
     val (color, health) = when (val h = st.health) {
         IntegrationHealth.Online -> (if (MaterialTheme.colorScheme.surface.luminance() > 0.5f) Color(0xFF15803D) else HomeColors.Mint) to (if (arabic) "متصلة" else "Online")
         IntegrationHealth.Connecting -> MaterialTheme.colorScheme.tertiary to (if (arabic) "جارٍ الاتصال…" else "Connecting…")
-        is IntegrationHealth.Failed -> MaterialTheme.colorScheme.error to (if (h.wrongLogin) (if (arabic) "تطلب كلمة مرور" else "Wants a password") else (if (arabic) "لا تستجيب: " else "Not reachable: ") + h.message)
+        is IntegrationHealth.Failed -> MaterialTheme.colorScheme.error to (if (h.wrongLogin && ring) (if (arabic) "سجّل الدخول إلى Ring" else "Wants you to sign in") else if (h.wrongLogin) (if (arabic) "تطلب كلمة مرور" else "Wants a password") else (if (arabic) "لا تستجيب: " else "Not reachable: ") + h.message)
         IntegrationHealth.Stopped -> muted to (if (st.config.enabled) (if (arabic) "متوقفة" else "Stopped") else (if (arabic) "موقوفة مؤقتاً" else "Paused"))
     }
-    GlassPanel(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = editable, onClickLabel = if (arabic) "تعديل" else "Edit") { editing = true }, contentPadding = 14.dp) {
+    GlassPanel(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).clickable(enabled = editable && !ring, onClickLabel = if (arabic) "تعديل" else "Edit") { editing = true }, contentPadding = 14.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             KindBadge()
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (ring) st.config.host else "${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 8, overflow = TextOverflow.Ellipsis)
                 val failed = st.health as? IntegrationHealth.Failed
                 if (failed != null && !failed.wrongLogin && st.config.kind == IntegrationKind.HTC_RE) PillButton(if (arabic) "اتصال" else "Connect", onClick = vm::connectHtcRe, icon = Lucide.Radar, style = PillStyle.Outline)
-                else if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
+                else if (failed?.wrongLogin == true) PillButton(if (ring) (if (arabic) "تسجيل الدخول" else "Sign in") else if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
                 // Lives on its own hotspot: go there.
-                else if (failed != null && st.config.kind.defaultHost.isNotEmpty() && (st.config.host == st.config.kind.defaultHost || st.config.kind == IntegrationKind.SCOPE)) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
+                else if (failed != null && !ring && st.config.kind.defaultHost.isNotEmpty() && (st.config.host == st.config.kind.defaultHost || st.config.kind == IntegrationKind.SCOPE)) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
             }
             Switch(
                 checked = st.config.enabled, onCheckedChange = { vm.setIntegrationEnabled(st.config.id, it) },
@@ -224,6 +228,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                         when (k) {
                             IntegrationKind.CAMERA -> if (arabic) "أدخل عنوان IP للكاميرا أو المسجل. «تلقائي» يجرّب ONVIF ثم مسارات MJPEG واللقطات الشائعة ثم عناوين RTSP لعلامات كثيرة، ويضيف كل كاميرات المسجل. اسم المستخدم وكلمة المرور هما حساب الكاميرا (ONVIF/RTSP)."
                                 else "Enter the IP of the camera or recorder. Auto tries ONVIF, then common MJPEG & snapshot paths, then the RTSP addresses of many brands; all cameras of a recorder are added. Username/password are the device's own (ONVIF/RTSP) account."
+                            // Has a dialog of its own.
+                            IntegrationKind.RING -> k.blurb(arabic)
                             IntegrationKind.V720 -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بنقطة اتصال الكاميرا (اسمها عادةً يبدأ بـ Nax_ أو بمعرّف الكاميرا، مثل Nax_22000A000001)، ثم أضِفها. العنوان الافتراضي 192.168.169.1 والمنفذ 6123. ميزة تجريبية: الفيديو والاستماع والتحدث والأشعة تحت الحمراء والقلب وبطاقة SD."
                                 else "Connect this device's Wi-Fi to the camera hotspot (name usually starts with Nax_ or the camera ID, e.g. Nax_22000A000001), then add. Default address 192.168.169.1, port 6123. Experimental: video, listen, talk, IR, flip, SD card."
                             IntegrationKind.PV_NOVATEK -> if (arabic) "اربط شبكة Wi-Fi لهذا الجهاز بشبكة الكاميرا (كلمة المرور الافتراضية 88888888)، ثم أضِفها. العنوان الافتراضي 192.168.1.254 والمنفذ 80، بلا اسم مستخدم أو كلمة مرور. يدعم البث المباشر (على أندرويد فقط) والتسجيل والتصوير على بطاقة الكاميرا وتصفح البطاقة وتنزيل الملفات. يكتشف تلقائياً طرازات Novatek (33 طرازاً، منها PV-CC10W) وطرازات HiSilicon (PV-WT20W وPW-350 على 192.168.0.1). طرازات iCatch (مثل PV-1000AHD وPV-DY40UW وUHD-300W) والطرازات القديمة على 192.168.100.x تستخدم مكتبات مغلقة وغير مدعومة."
