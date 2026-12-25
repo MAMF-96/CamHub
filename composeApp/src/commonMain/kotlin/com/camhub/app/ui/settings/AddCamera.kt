@@ -144,7 +144,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
     LaunchedEffect(editing, removing, loggingIn) { onDialog(editing || removing || loggingIn) }
     val name = st.config.name
     if (editing) IntegrationDialog(st.config, arabic, onSave = { vm.addIntegration(it); editing = false }, onDismiss = { editing = false })
-    if (loggingIn) LoginDialog(name, st.config.username, arabic, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
+    if (loggingIn) LoginDialog(name, st.config.username, arabic, isRe = st.config.kind == IntegrationKind.HTC_RE, onDismiss = { loggingIn = false }) { u, p -> loggingIn = false; vm.setLogin(st.config.id, u, p) }
     if (removing) AlertDialog(
         onDismissRequest = { removing = false },
         title = { Text(if (arabic) "إزالة «$name»؟" else "Remove “$name”?") },

@@ -159,7 +159,7 @@ fun NetworkDevices(vm: CamHubViewModel, arabic: Boolean) {
 
 /** User name and password for a camera that refused the login: nothing else. */
 @Composable
-fun LoginDialog(name: String, user: String, arabic: Boolean, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
+fun LoginDialog(name: String, user: String, arabic: Boolean, isRe: Boolean = false, onDismiss: () -> Unit, onSave: (String, String) -> Unit) {
     var u by remember { mutableStateOf(user.ifEmpty { "admin" }) }
     var p by remember { mutableStateOf("") }
     AlertDialog(
@@ -168,14 +168,17 @@ fun LoginDialog(name: String, user: String, arabic: Boolean, onDismiss: () -> Un
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    if (arabic) "نفس ما تستخدمه في تطبيق الكاميرا. كاميرات Tapo: «حساب الكاميرا» من الإعدادات المتقدمة في تطبيق Tapo." else "The one of the camera's own app. Tapo: the “Camera Account” from Advanced settings in the Tapo app.",
+                    if (isRe) {
+                        if (arabic) "كلمة المرور التي اخترتها في تطبيق RE. نسيتها؟ افتح غطاء بطاقة microSD، واضغط زر الغالق مع الضغط بمشبك ورق على زر Reset، ثم اترك Reset وأبقِ الغالق مضغوطاً حتى تسمع صوت التشغيل. الصور على البطاقة تبقى. بعدها اترك الحقل فارغاً، أو اختر كلمة جديدة من 8 إلى 15 حرفاً."
+                        else "The one you chose in the RE app. Forgotten? Open the microSD cover, hold the shutter button and push a paperclip onto Reset; let go of Reset and keep holding the shutter until you hear the startup sound. Files on the card stay. Then leave this empty, or choose a new password of 8 to 15 characters."
+                    } else if (arabic) "نفس ما تستخدمه في تطبيق الكاميرا. كاميرات Tapo: «حساب الكاميرا» من الإعدادات المتقدمة في تطبيق Tapo." else "The one of the camera's own app. Tapo: the “Camera Account” from Advanced settings in the Tapo app.",
                     style = MaterialTheme.typography.bodySmall,
                 )
-                OutlinedTextField(u, { u = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text(if (arabic) "المستخدم" else "Username") })
+                if (!isRe) OutlinedTextField(u, { u = it }, singleLine = true, modifier = Modifier.fillMaxWidth(), label = { Text(if (arabic) "المستخدم" else "Username") })
                 PasswordField(p, if (arabic) "كلمة المرور" else "Password") { p = it }
             }
         },
-        confirmButton = { TextButton(onClick = { onSave(u.trim(), p) }) { Text(if (arabic) "اتصال" else "Connect") } },
+        confirmButton = { TextButton(onClick = { onSave(if (isRe) "" else u.trim(), p) }) { Text(if (arabic) "اتصال" else "Connect") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") } },
     )
 }

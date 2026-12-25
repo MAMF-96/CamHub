@@ -62,9 +62,9 @@ XMEye and Reolink lock the account after several wrong passwords, so after a ref
 
 Switch the camera on, keep it close, tap **Add camera** and then **HTC RE camera**. The app asks for the permission for nearby devices (up to Android 12: location), wakes the camera over Bluetooth, opens a 2.4 GHz Wi-Fi Direct group on the phone and has the camera join it. This takes up to a minute. Close HTC's app first.
 
-- Password: the one chosen in HTC's app. The app first tries the factory's (`00000000`) and asks if the camera wants another. For a new or reset camera, a password of 8 to 15 characters entered under Settings becomes the camera's own.
+- Password: the one chosen in HTC's app. The app first tries the factory's (`00000000`) and asks if the camera wants another. For a new or reset camera, a password of 8 to 15 characters entered under Settings becomes the camera's own. Forgotten: [reset the camera](https://www.htc.com/us/support/re/howto/579198.html) with a paperclip.
 - Works in the simulator (`tools/camera-sim/more_cameras.py`, base port 9100): live picture, battery, free space, photo, recording, time-lapse, video and photo size, wide angle, upside down, camera sounds, files with preview, download and delete.
-- Bluetooth and Wi-Fi Direct cannot be simulated and **were never tried on a real camera**.
+- Bluetooth and Wi-Fi Direct cannot be simulated. On a real camera only the way up to the password was seen working.
 - Not included: sound with the live picture, slow motion, firmware updates, the second-generation RE.
 - While the RE is connected the app's connections are not tied to Wi-Fi: cameras on a Wi-Fi without internet may drop out meanwhile. Joining another camera's hotspot ends the talk with the RE.
 
