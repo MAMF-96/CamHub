@@ -66,7 +66,7 @@ class ScreenshotTest {
                     settle(1_500)
                     onAllNodesWithText("Tube").onFirst().performScrollTo().performClick()
                     settle(4_000); shot(out, name)
-                    onAllNodesWithText("Picture").onFirst().performScrollTo()
+                    onAllNodesWithText("Automatic").onFirst().performScrollTo().performClick()
                     settle(); shot(out, "${name}_more")
                     onAllNodesWithContentDescription("Fullscreen").onFirst().performClick()
                     settle(); shot(out, "${name}_full")
@@ -102,7 +102,7 @@ class ScreenshotTest {
                     if (cameras) {
                         onAllNodesWithText(t("Front door", "الباب الأمامي")).onFirst().performClick()
                         settle(1_500); shot(out, "${name}_camera")
-                        onAllNodesWithText(t("Automatic", "تلقائي")).onFirst().performScrollTo()
+                        onAllNodesWithText(t("Automatic", "تلقائي")).onFirst().performScrollTo().performClick()
                         settle(); shot(out, "${name}_camera_option")
                         repeat(2) { onAllNodesWithText(t("Rotate", "تدوير")).onFirst().performScrollTo().performClick() }
                         settle(); shot(out, "${name}_camera_turned")

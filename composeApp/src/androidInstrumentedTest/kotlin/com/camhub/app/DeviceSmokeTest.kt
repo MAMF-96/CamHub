@@ -51,12 +51,14 @@ class DeviceSmokeTest {
         assertTrue(row.distinctBy { (it shr 6) and 0x030303 }.size >= 5, "the picture has its colours")
     }
 
+    /** The test's own copy of the screen can be out of date: it misses new things and still finds old ones. */
+    private fun lookAgain() { if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache() }
+
     private fun find(sel: BySelector, what: String, timeoutMs: Long = 20_000): UiObject2 {
         val end = SystemClock.uptimeMillis() + timeoutMs
         var o: UiObject2?
         do {
-            // The test's own copy of the screen can be out of date: it misses new things and still finds old ones.
-            if (Build.VERSION.SDK_INT >= 34) instrumentation.uiAutomation.clearCache()
+            lookAgain()
             o = device.wait(Until.findObject(sel), minOf(timeoutMs, 3_000))
         } while (o == null && SystemClock.uptimeMillis() < end)
         if (o == null) screenshot("missing")
@@ -104,7 +106,7 @@ class DeviceSmokeTest {
     /** Only the app's own: the phone's navigation bar has a "Back" too. */
     private fun desc(s: String, timeoutMs: Long = 20_000) = find(By.desc(s).pkg(context.packageName), s, timeoutMs)
 
-    /** Something in the list below the picture; tapping a title there does nothing. */
+    /** Something in the list below the picture; a title folds its group out. */
     private fun option(name: String) {
         desc("Photo")
         tap { scrollTo(By.text(name), name) }
@@ -154,6 +156,7 @@ class DeviceSmokeTest {
     private fun scrollTo(sel: BySelector, what: String): UiObject2 {
         // Pages keep their place: it can be above too.
         for (d in listOf(Direction.DOWN, Direction.UP)) repeat(8) {
+            lookAgain()
             device.findObject(sel)?.let { return it }
             scroll(d, 0.6f)
         }

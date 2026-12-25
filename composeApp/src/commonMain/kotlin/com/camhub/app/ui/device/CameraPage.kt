@@ -11,6 +11,24 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.key
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Flip
+import androidx.compose.material.icons.rounded.FlipCameraAndroid
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Timelapse
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,9 +92,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -129,8 +147,8 @@ import com.camhub.app.ui.camera.toNotice
 import com.camhub.app.ui.camera.zoomable
 import com.camhub.app.ui.cameras.SystemBackHandler
 import com.camhub.app.ui.components.FilledTonalButton
-import com.camhub.app.ui.components.SwitchRow
 import com.camhub.app.ui.strings.LocalStrings
+import com.camhub.app.ui.camera.isArabic
 import com.camhub.app.ui.theme.CamHubTheme
 import com.camhub.app.ui.theme.HomeColors
 import com.camhub.app.ui.theme.LocalGlass
@@ -159,6 +177,8 @@ fun CameraPage(
     }
 }
 
+private const val SETTINGS = "settings"
+
 @Composable
 private fun Page(
     d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onClose: () -> Unit, modifier: Modifier,
@@ -174,6 +194,9 @@ private fun Page(
     var busy by remember(d.id) { mutableStateOf(emptySet<String>()) }
     var sure by remember(d.id) { mutableStateOf<ExtraControl.Action?>(null) }
     val scroll = key(d.id) { rememberScrollState() }
+    var toSettings by remember(d.id) { mutableStateOf(0) }
+    // Groups that are folded out.
+    var opened by remember(d.id) { mutableStateOf(emptySet<String>()) }
     var files by remember(d.id) { mutableStateOf<CameraFiles?>(null) }
     var newest by remember(d.id) { mutableStateOf<MediaItem?>(null) }
     var last by remember(d.id) { mutableStateOf<ImageBitmap?>(null) }
@@ -212,6 +235,9 @@ private fun Page(
     val extras by remember(extra) { extra?.controls ?: MutableStateFlow(emptyList()) }.collectAsState()
     val speaker by remember(d.id) { CameraTalks.observe(d.id) }.collectAsState(CameraTalks.get(d.id))
     val v720Info = remember(d.id) { V720Streams.observe(d.id) }.collectAsState(V720Streams.get(d.id)).value.let { st -> remember(st) { st?.info ?: MutableStateFlow(null) }.collectAsState().value }
+
+    // Once they are folded out, which makes the list longer.
+    LaunchedEffect(toSettings) { if (toSettings > 0) { repeat(3) { withFrameNanos { } }; scroll.scrollTo(scroll.maxValue) } }
 
     fun tell(n: CaptureNotice) { notice = n }
     val mine = remember(name) { cameraOfFileName(captureFileName(name, captureStamp(), "jpg")) }
@@ -286,7 +312,7 @@ private fun Page(
             Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!d.isOnline) Text(LocalStrings.current.offline, fontSize = 11.sp, color = HomeColors.Coral)
         }
-        IconButton(onClick = { if (full) toggleFull(); scope.launch { scroll.scrollTo(scroll.maxValue) } }) {
+        IconButton(onClick = { if (full) toggleFull(); opened += SETTINGS; toSettings++ }) {
             Icon(Lucide.Settings, t("Camera settings", "إعدادات الكاميرا"), Modifier.size(20.dp))
         }
         BatteryBadge(d, pvState, arabic)
@@ -337,42 +363,44 @@ private fun Page(
     @Composable
     fun Options() {
         StatusCard()
-        fun act(c: ExtraControl.Action) { if (c.key == "reboot" || c.key == "sleep") sure = c else set(c.key) }
-        @Composable
-        fun V720(part: V720Part, icon: ImageVector) = Section(t(part.label, part.labelAr), icon) { V720Controls(d, vm, arabic, talk, part, onNotice = ::tell) }
-
-        if (ptz != null) Section(t("Move", "تحريك"), Icons.Rounded.OpenWith) { PtzControls(d.id, d.isOnline, arabic, onNotice = ::tell) }
-        if (v720 && v720Info?.hasPtz == true) V720(V720Part.MOVE, Icons.Rounded.OpenWith)
-        if (v720) Section(t("Night", "ليلي"), Lucide.Moon) { V720DayNight(d, vm, arabic) }
         // The big buttons do these two already.
         val own = extras.filterNot { it.key == "photo" && ownPhoto || it.key == "record" && ownRecord != null }
-        if (own.isNotEmpty()) Section(t("Camera options", "خيارات الكاميرا"), Icons.Rounded.Tune) {
-            val actions = own.filterIsInstance<ExtraControl.Action>()
-            if (actions.isNotEmpty()) Buttons { actions.forEach { c ->
-                FilledTonalButton(onClick = { act(c) }, enabled = d.isOnline && c.key !in busy) { Text(if (arabic) c.labelAr else c.label) }
-            } }
-            own.forEach { c -> if (c !is ExtraControl.Action) key(c.key) { ExtraControlRow(c, d.isOnline, c.key in busy, arabic, ::set) } }
-        }
-        Section(t("Picture", "الصورة"), Lucide.Image) {
-            SwitchRow(t("Night boost", "تفتيح ليلي"), t("Brightens a dark picture.", "يفتّح الصورة المظلمة."), boost) { boost = it }
-            SwitchRow(t("Mirror", "مرآة"), t("Swaps left and right.", "يبدّل اليمين واليسار."), d.look.mirror) { vm.setLook(d.id, d.look.copy(mirror = it)) }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledTonalButton(onClick = { vm.setLook(d.id, d.look.turned()) }) {
-                    Icon(Icons.Rounded.Rotate90DegreesCw, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Rotate", "تدوير"))
+        Card {
+            Tiles(buildList {
+                own.forEach { c ->
+                    val label = if (arabic) c.labelAr else c.label
+                    if (c is ExtraControl.Toggle) add(Tile(extraIcon(c), label, d.isOnline, c.key in busy, on = c.on) { set(c.key, if (c.on) 0 else 1) })
+                    if (c is ExtraControl.Action) add(Tile(extraIcon(c), label, d.isOnline, c.key in busy) { if (c.key == "reboot" || c.key == "sleep") sure = c else set(c.key) })
                 }
-                Text("${d.look.turn}°", style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(t("Done by this app, not by the camera.", "يقوم بها هذا التطبيق وليس الكاميرا."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                add(Tile(Lucide.Moon, t("Night boost", "تفتيح ليلي"), on = boost) { boost = !boost })
+                add(Tile(Icons.Rounded.Flip, t("Mirror", "مرآة"), on = d.look.mirror) { vm.setLook(d.id, d.look.copy(mirror = !d.look.mirror)) })
+                add(Tile(Icons.Rounded.Rotate90DegreesCw, t("Rotate", "تدوير"), note = if (d.look.turn != 0) "${d.look.turn}°" else null) { vm.setLook(d.id, d.look.turned()) })
+            })
         }
-        if (v720) V720(V720Part.IMAGE, Icons.Rounded.HighQuality)
-        Section(t("Automatic", "تلقائي"), Icons.Rounded.NotificationsActive) { WatchControls(d, vm, arabic, onNotice = ::tell) }
-        if (v720) { V720(V720Part.DETECTION, Icons.Rounded.NotificationsActive); V720(V720Part.CARD, Icons.Rounded.SdCard) }
-        (pv ?: card)?.let { c -> Section(t("SD card", "بطاقة SD"), Icons.Rounded.SdCard) {
-            FilledTonalButton(onClick = { files = c }, enabled = d.isOnline && (pv == null || pvState?.connected == true)) { Text(t("Show files", "عرض الملفات")) }
-        } }
-        pv?.let { cam -> Section(t("Camera", "الكاميرا"), Icons.Rounded.Tune) { PvControls(d, cam, arabic, onNotice = ::tell) } }
-        if (v720) { V720(V720Part.TALK, Icons.Rounded.Mic); V720(V720Part.LIVE, Lucide.Video); V720(V720Part.NETWORK, Icons.Rounded.Wifi); V720(V720Part.SYSTEM, Icons.Rounded.Tune); V720(V720Part.MORE, Icons.Rounded.MoreHoriz) }
-        Section(t("Settings", "الإعدادات"), Lucide.Settings) { PageSettings(d, native && pv == null, feed?.canRecord == false, vm, arabic) }
+        val values = own.filter { it is ExtraControl.Choice || it is ExtraControl.Slider }
+        if (values.isNotEmpty()) Card { values.forEach { c -> key(c.key) { ExtraControlRow(c, d.isOnline, c.key in busy, arabic, ::set) } } }
+
+        val watching = vm.guardSettings.collectAsState().value.cameras[d.id]?.active == true
+        @Composable
+        fun Group(id: String, title: String, icon: ImageVector, note: String? = null, content: @Composable () -> Unit) =
+            Fold(title, icon, note, id in opened, { opened = if (id in opened) opened - id else opened + id }, content = content)
+        @Composable
+        fun V720(part: V720Part, icon: ImageVector) = Group("v720" + part.name, t(part.label, part.labelAr), icon) { V720Controls(d, vm, arabic, talk, part, onNotice = ::tell) }
+
+        if (ptz != null) Group("move", t("Move", "تحريك"), Icons.Rounded.OpenWith) { PtzControls(d.id, d.isOnline, arabic, onNotice = ::tell) }
+        if (v720 && v720Info?.hasPtz == true) V720(V720Part.MOVE, Icons.Rounded.OpenWith)
+        if (v720) { Group("night", t("Night", "ليلي"), Lucide.Moon) { V720DayNight(d, vm, arabic) }; V720(V720Part.IMAGE, Lucide.Image) }
+        pv?.let { cam -> Group("pv", t("Camera", "الكاميرا"), Icons.Rounded.Tune) { PvControls(d, cam, arabic, onNotice = ::tell) } }
+        (pv ?: card)?.let { c ->
+            // Opens the files at once: there is nothing else to it.
+            Fold(t("SD card", "بطاقة SD"), Icons.Rounded.SdCard, null, null, { files = c }, enabled = d.isOnline && (pv == null || pvState?.connected == true)) { }
+        }
+        Group("auto", t("Automatic", "تلقائي"), Icons.Rounded.NotificationsActive, if (watching) t("On", "يعمل") else t("Off", "متوقف")) { WatchControls(d, vm, arabic, onNotice = ::tell) }
+        if (v720) {
+            V720(V720Part.DETECTION, Icons.Rounded.NotificationsActive); V720(V720Part.CARD, Icons.Rounded.SdCard); V720(V720Part.TALK, Icons.Rounded.Mic)
+            V720(V720Part.LIVE, Lucide.Video); V720(V720Part.NETWORK, Icons.Rounded.Wifi); V720(V720Part.SYSTEM, Icons.Rounded.Tune); V720(V720Part.MORE, Icons.Rounded.MoreHoriz)
+        }
+        Group(SETTINGS, t("Settings", "الإعدادات"), Lucide.Settings) { PageSettings(d, native && pv == null, feed?.canRecord == false, vm, arabic) }
     }
 
     // The shutter in the middle, whatever this camera has beside it.
@@ -416,7 +444,7 @@ private fun Page(
     val picture = remember { movableContentOf<Modifier> { m -> draw.value(m) } }
     val list = rememberUpdatedState<@Composable (Modifier) -> Unit> { m ->
         // All of it at once, not lazy: scrolling must never take away a key that is held.
-        Column(m.verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Options() }
+        Column(m.verticalScroll(scroll).padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Options() }
     }
     val options = remember { movableContentOf<Modifier> { m -> list.value(m) } }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
@@ -442,15 +470,66 @@ private fun Page(
     }
 }
 
-/** One group of options, open and ready to use. */
 @Composable
-private fun Section(title: String, icon: ImageVector, content: @Composable () -> Unit) =
-    com.camhub.app.ui.components.GlassPanel(Modifier.fillMaxWidth(), strong = true) {
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            com.camhub.app.ui.components.CardTitle(title, Modifier.semantics { heading() }, icon)
-            content()
+private fun Card(content: @Composable () -> Unit) =
+    com.camhub.app.ui.components.GlassPanel(Modifier.fillMaxWidth(), strong = true, contentPadding = 8.dp) { Column(verticalArrangement = Arrangement.spacedBy(4.dp)) { content() } }
+
+/** One line; a tap folds its [content] out below. [open] = null: it only does something ([onClick]). */
+@Composable
+private fun Fold(title: String, icon: ImageVector, note: String?, open: Boolean?, onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) =
+    com.camhub.app.ui.components.GlassPanel(Modifier.fillMaxWidth(), strong = true, contentPadding = 0.dp) {
+        Column {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(enabled = enabled, role = Role.Button, onClick = onClick).alpha(if (enabled) 1f else 0.4f)
+                    .semantics { if (open == true) collapse { onClick(); true } else if (open == false) expand { onClick(); true } }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(icon, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(if (open == null) Icons.AutoMirrored.Rounded.KeyboardArrowRight else if (open) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (open == true) Column(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { content() }
         }
     }
+
+/** A switch when [on] is given, a button otherwise. */
+private class Tile(val icon: ImageVector, val label: String, val enabled: Boolean = true, val busy: Boolean = false, val on: Boolean? = null, val note: String? = null, val act: () -> Unit)
+
+/** Like a phone's quick settings: as many in a row as fit, fewer with large letters. */
+@Composable
+private fun Tiles(tiles: List<Tile>) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+    val inRow = (maxWidth / (84.dp * LocalDensity.current.fontScale)).toInt().coerceIn(2, 6)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        tiles.chunked(inRow).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { TileView(it, Modifier.weight(1f).fillMaxHeight()) }
+                repeat(inRow - row.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TileView(o: Tile, modifier: Modifier) {
+    val able = o.enabled && !o.busy
+    val on = o.on == true
+    val wait = if (LocalStrings.current.isArabic) "جارٍ التطبيق…" else "Applying…"
+    val primary = MaterialTheme.colorScheme.primary
+    Column(
+        modifier.clip(RoundedCornerShape(12.dp)).background(if (on) primary.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.06f))
+            .border(1.dp, if (on) primary else Color.Transparent, RoundedCornerShape(12.dp))
+            .then(if (o.on != null) Modifier.toggleable(on, able, Role.Switch) { o.act() } else Modifier.clickable(able, role = Role.Button, onClick = o.act))
+            .semantics { if (o.busy) stateDescription = wait }
+            .heightIn(min = 60.dp).padding(horizontal = 4.dp, vertical = 8.dp).alpha(if (o.enabled) 1f else 0.4f),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterVertically),
+    ) {
+        if (o.busy) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        else Icon(o.icon, null, Modifier.size(20.dp), tint = if (on) primary else Color.White)
+        Text(o.label, fontSize = 11.sp, lineHeight = 13.sp, textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
+        if (o.note != null) Text(o.note, fontSize = 11.sp, lineHeight = 13.sp, color = primary)
+    }
+}
 
 /** Next to each other as far as there is room. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -473,6 +552,20 @@ private fun BatteryBadge(d: SmartDevice, pv: PvState?, arabic: Boolean) {
         Icon(if (charging) Icons.Rounded.BatteryChargingFull else if (low) Lucide.BatteryLow else Lucide.Battery, null, Modifier.size(18.dp), tint = color)
         Text(text, color = color, fontFamily = mono, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
     }
+}
+
+private fun extraIcon(c: ExtraControl): ImageVector = when {
+    c.key == "record" -> Lucide.CircleDot
+    c.key == "photo" -> Lucide.Camera
+    c.key == "sleep" -> Icons.Rounded.PowerSettingsNew
+    c.key == "reboot" -> Icons.Rounded.RestartAlt
+    c.key == "timelapse" -> Icons.Rounded.Timelapse
+    c.key == "FLIP" -> Icons.Rounded.FlipCameraAndroid
+    c.key == "locate" -> Icons.AutoMirrored.Rounded.VolumeUp
+    c.key == "ir" || "night" in c.key -> Lucide.Moon
+    c.key == "quality" || c.key == "framesize" -> Icons.Rounded.HighQuality
+    listOf("light", "led", "torch", "white").any { it in c.key } -> Icons.Rounded.Lightbulb
+    else -> Icons.Rounded.Tune
 }
 
 /** Name and room, turning off, and what is known about the connection. */

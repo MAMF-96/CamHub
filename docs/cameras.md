@@ -42,7 +42,7 @@ ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (prot
 
 ## The camera page
 
-The live picture stays on top, the camera's battery in the corner above it when the camera tells it. Right below: last photo, listen, shutter, talk and video button. Everything else this camera can do is stacked under that and scrolls: move, camera options, picture, automatic recording, SD card, settings. The button on the picture makes it fill the screen. Sideways the options stand beside the picture. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
+The live picture stays on top, the camera's battery in the corner above it when the camera tells it. Right below: last photo, listen, shutter, talk and video button. Everything else this camera can do is stacked under that and scrolls: switches and actions as tiles, values one per line, and larger groups (move, SD card, automatic recording, settings) as single lines that fold out with a tap. The button on the picture makes it fill the screen. Sideways the options stand beside the picture. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
 
 ## PPPP, Jieli, XMEye, Reolink, GoPro
 
