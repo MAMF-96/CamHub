@@ -57,7 +57,7 @@ fun UpdatesSection(vm: CamHubViewModel, arabic: Boolean) {
                 PillButton(if (step == Step.Checking) t("Checking…", "جارٍ البحث…") else t("Check now", "ابحث الآن"), onClick = vm.updater::checkNow, enabled = step != Step.Checking)
                 val said = when (val s = step) {
                     Step.UpToDate -> t("You have the newest version.", "لديك أحدث إصدار.")
-                    is Step.CheckFailed -> if (s.busy) t("GitHub is busy. Try again in an hour.", "‏GitHub مشغول. حاول بعد ساعة.") else t("GitHub can't be reached. Is the phone on a Wi-Fi without internet, such as a camera's?", "تعذّر الوصول إلى GitHub. هل الهاتف على شبكة بلا إنترنت، مثل شبكة كاميرا؟")
+                    is Step.CheckFailed -> if (s.busy) t("GitHub is busy. Try again in an hour.", "‏GitHub مشغول. حاول بعد ساعة.") else t("GitHub can't be reached. Is the phone on a Wi-Fi without internet, such as a camera's?", "تعذّر الوصول إلى GitHub. هل الهاتف على شبكة بلا إنترنت، مثل شبكة كاميرا؟") + if (s.why.isEmpty()) "" else "\n(${s.why})"
                     else -> null
                 }
                 if (said != null) Text(said, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

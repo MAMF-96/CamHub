@@ -50,8 +50,8 @@ class AppUpdater(
         data object Idle : Step
         data object Checking : Step
         data object UpToDate : Step
-        /** [busy]: GitHub answers, but only so often an hour to everybody behind one internet address. */
-        data class CheckFailed(val busy: Boolean) : Step
+        /** [busy]: GitHub answers, but only so often an hour to everybody behind one internet address. [why]: in the words of whoever failed. */
+        data class CheckFailed(val busy: Boolean, val why: String = "") : Step
         data class Downloading(val part: Float) : Step
         /** The system's own question is on screen. */
         data object Asking : Step
@@ -95,7 +95,7 @@ class AppUpdater(
             r.onSuccess { found ->
                 _release.value = found?.takeIf { isNewer(it.version, current) }
                 after = if (_release.value == null) Step.UpToDate else Step.Idle
-            }.onFailure { if (!quiet) after = Step.CheckFailed(it is GitHubBusy) }
+            }.onFailure { if (!quiet) after = Step.CheckFailed(it is GitHubBusy, (it.message ?: it::class.simpleName.orEmpty()).take(160)) }
             return r.isSuccess
         } finally { _step.compareAndSet(Step.Checking, after) } // not over an update that began meanwhile
     }

@@ -4,7 +4,7 @@ name: Updater
 on:
   push:
     branches: [main]
-    paths: [.github/workflows/updater.yml, tools/update-test.py, composeApp/src/androidMain/kotlin/com/camhub/app/platform/ApkInstaller.kt]
+    paths: [.github/workflows/updater.yml, tools/update-test.py, core/src/commonMain/kotlin/com/camhub/app/update/AppUpdater.kt, composeApp/src/androidMain/kotlin/com/camhub/app/platform/ApkInstaller.kt]
   workflow_dispatch:
 
 permissions:
