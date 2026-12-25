@@ -21,6 +21,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     env:
       COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+      SIGNER: d95b253e9d70a17dd9643e8a575b9e0344b15871743644b907f0c24693146375
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -51,6 +52,10 @@ jobs:
         run: |
           [ -n "$KEY" ] || { echo "::error::The secret CAMHUB_KEYSTORE is missing (Settings, Secrets and variables, Actions)"; exit 1; }
           mkdir -p ~/.android && echo "$KEY" | base64 -di > ~/.android/debug.keystore
+          # GitHub's machines set XDG_CONFIG_HOME, and the build would look for the key there, find none and make a new one.
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
+          keytool -list -v -keystore ~/.android/debug.keystore -storepass android | grep 'SHA256:' | tr -d ': ' | tr A-F a-f | grep -q "$SIGNER" \
+            || { echo "::error::The secret CAMHUB_KEYSTORE is not the right key, or was not pasted completely"; exit 1; }
       - name: APK
         if: steps.new.outputs.yes
         run: ./gradlew :composeApp:assembleDebug
@@ -58,7 +63,6 @@ jobs:
         if: steps.new.outputs.yes
         env:
           GH_TOKEN: ${{ github.token }}
-          SIGNER: d95b253e9d70a17dd9643e8a575b9e0344b15871743644b907f0c24693146375
         run: |
           APK=$(ls composeApp/build/outputs/apk/debug/CamHub-*-debug.apk)
           VERSION=$(basename "$APK" | sed -E 's/CamHub-(.*)-debug\.apk/\1/')
