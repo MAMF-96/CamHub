@@ -22,8 +22,9 @@ AI testers on emulated phones: [mobile-agent-testers.md](mobile-agent-testers.md
 The app looks at the newest release of this repository, so a version reaches phones only once it is released.
 
 1. Raise the version in `composeApp/build.gradle.kts` and add a section for it to `whats-new.md`. The app shows that text.
-2. Push, and wait until Build is green.
-3. Actions tab, **Release**, **Run workflow**.
+2. Push to `main`. Once Build is green, the **Release** workflow publishes it. A version that is released already is left alone.
+
+By hand: Actions tab, **Release**, **Run workflow**.
 
 It needs the secret `CAMHUB_KEYSTORE`: the signing key as base64 text. Android refuses an update signed with another key,
 so keep a copy of it somewhere safe. The workflow stops when the key is not the one of the earlier versions.

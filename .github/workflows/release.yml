@@ -1,8 +1,13 @@
 name: Release
 
-# Puts the app on the Releases page, where phones look for updates. Started by hand: Actions, Release, Run workflow.
+# Puts the app on the Releases page, where phones look for updates: every new version on main, once Build is green.
+# By hand: Actions, Release, Run workflow.
 # Version: composeApp/build.gradle.kts. What is new: the section for that version in docs/whats-new.md.
 on:
+  workflow_run:
+    workflows: [Build]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -12,25 +17,45 @@ concurrency: release
 
 jobs:
   release:
+    # Only what was pushed here, never a pull request from a branch that is called main too.
+    if: github.event_name == 'workflow_dispatch' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    env:
+      COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+      - name: Is this version new?
+        id: new
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(sed -nE 's/^val camhubVersion = .*\?: "([0-9.]+)"$/\1/p' composeApp/build.gradle.kts)
+          [ -n "$VERSION" ] || { echo "::error::No version in composeApp/build.gradle.kts"; exit 1; }
+          TAGS=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if echo "$TAGS" | grep -qxF "v$VERSION"; then echo "::notice::$VERSION is released already"; else echo "yes=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/setup-java@v4
+        if: steps.new.outputs.yes
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
+        if: steps.new.outputs.yes
       # Android takes an update only when it is signed with the key of the installed app.
       - name: Signing key
+        if: steps.new.outputs.yes
         env:
           KEY: ${{ secrets.CAMHUB_KEYSTORE }}
         run: |
           [ -n "$KEY" ] || { echo "::error::The secret CAMHUB_KEYSTORE is missing (Settings, Secrets and variables, Actions)"; exit 1; }
           mkdir -p ~/.android && echo "$KEY" | base64 -di > ~/.android/debug.keystore
       - name: APK
+        if: steps.new.outputs.yes
         run: ./gradlew :composeApp:assembleDebug
       - name: Publish
+        if: steps.new.outputs.yes
         env:
           GH_TOKEN: ${{ github.token }}
           SIGNER: d95b253e9d70a17dd9643e8a575b9e0344b15871743644b907f0c24693146375
@@ -41,4 +66,4 @@ jobs:
             || { echo "::error::Signed with another key: phones would refuse this update"; exit 1; }
           awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' docs/whats-new.md > notes.md
           grep -q '[^[:space:]]' notes.md || { echo "::error::docs/whats-new.md has no section for $VERSION"; exit 1; }
-          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "Cam Hub $VERSION" --notes-file notes.md --latest
+          gh release create "v$VERSION" "$APK" --target "$COMMIT" --title "Cam Hub $VERSION" --notes-file notes.md --latest
