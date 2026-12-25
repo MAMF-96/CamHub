@@ -37,7 +37,7 @@ import kotlinx.io.readByteArray
 import kotlin.random.Random
 
 /** The video track of an RTSP answer (SDP). */
-internal data class RtspVideo(val payloadType: Int, val isJpeg: Boolean, val control: String?, val sound: RtspSound? = null)
+internal data class RtspVideo(val payloadType: Int, val isJpeg: Boolean, val control: String?, val sound: RtspSound? = null, val codec: String? = null)
 /** Its sound track, when it is one we can play: G.711, 8 kHz, one channel. */
 internal data class RtspSound(val payloadType: Int, val aLaw: Boolean, val control: String?)
 
@@ -60,7 +60,7 @@ internal fun parseSdpVideo(sdp: String): RtspVideo? {
             else -> null
         }
     }
-    return track("video")?.let { (type, codec, control) -> RtspVideo(type, codec?.startsWith("JPEG/") ?: (type == 26), control, sound) }
+    return track("video")?.let { (type, codec, control) -> RtspVideo(type, codec?.startsWith("JPEG/") ?: (type == 26), control, sound, codec) }
 }
 
 internal fun rtspControlUrl(base: String, control: String?): String = when {
@@ -69,20 +69,30 @@ internal fun rtspControlUrl(base: String, control: String?): String = when {
     else -> base.trimEnd('/') + "/" + control.trimStart('/')
 }
 
-private class RtspReply(val status: Int, val headers: Map<String, String>, val body: String, val challenges: List<String> = emptyList())
+internal class RtspReply(val status: Int, val headers: Map<String, String>, val body: String, val challenges: List<String> = emptyList())
 /** The camera takes the request but sends no picture this way. */
 private class NoPictureException : Exception("The camera sends no picture")
 
-/** One RTSP connection. Without a login: the cameras this is for have none. */
-private class RtspSession(private val conn: TcpConnection, private val url: String) {
+/** One RTSP connection to [address], which may carry a login. */
+internal class RtspSession(private val conn: TcpConnection, address: String) {
+    private val login = splitCredentials(address)
+    private val url = login.url
+    private var challenges: List<String>? = null
     private val writeLock = Mutex()
     private var cseq = 0
     private var session: String? = null
 
     suspend fun send(method: String, target: String = url, vararg headers: String) = writeLock.withLock {
-        val lines = listOf("$method $target RTSP/1.0", "CSeq: ${++cseq}", "User-Agent: CamHub") + listOfNotNull(session?.let { "Session: $it" }) + headers
+        val lines = listOf("$method $target RTSP/1.0", "CSeq: ${++cseq}", "User-Agent: CamHub") + listOfNotNull(session?.let { "Session: $it" }, authorization(method, target)?.let { "Authorization: $it" }) + headers
         conn.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n").encodeToByteArray())
         conn.output.flush()
+    }
+
+    private fun authorization(method: String, target: String): String? {
+        val asked = challenges ?: return null
+        val user = login.username ?: return null
+        return asked.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, user, login.password.orEmpty(), method, target, secureRandomBytes(8).toHex()) }
+            ?: basicAuthorization(user, login.password.orEmpty()).also { DigestHosts.checkBasic(hostPortOf(url)?.let { (h, p) -> "$h:$p" }.orEmpty()) }
     }
 
     /** Reads up to the next answer; media that arrives in between on the same connection goes to [onMedia]. */
@@ -110,19 +120,24 @@ private class RtspSession(private val conn: TcpConnection, private val url: Stri
         }
     }
 
-    suspend fun request(method: String, target: String = url, vararg headers: String): RtspReply =
-        withTimeoutOrNull(5_000) { send(method, target, *headers); read() } ?: throw CameraHttpException("Camera did not answer")
+    suspend fun request(method: String, target: String = url, vararg headers: String, onMedia: suspend (channel: Int, packet: ByteArray) -> Unit = { _, _ -> }): RtspReply {
+        suspend fun once() = withTimeoutOrNull(5_000) { send(method, target, *headers); read(onMedia) } ?: throw CameraHttpException("Camera did not answer")
+        val r = once()
+        if (r.status != 401 || login.username == null || challenges != null) return r
+        challenges = r.challenges
+        return once()
+    }
 
     suspend fun describe(): Pair<RtspVideo, String> {
         val r = request("DESCRIBE", url, "Accept: application/sdp")
-        if (r.status == 401) throw LoginRefusedException("The camera asks for a password")
+        if (r.status == 401) throw LoginRefusedException(if (login.username == null) "The camera asks for a password" else "Wrong user name or password")
         if (r.status != 200) throw CameraHttpException("Camera answered RTSP ${r.status}")
         return (parseSdpVideo(r.body) ?: throw CameraHttpException("The camera offers no video")) to
             (r.headers["content-base"] ?: r.headers["content-location"] ?: url)
     }
 }
 
-private suspend fun <T> withRtsp(url: String, block: suspend (RtspSession) -> T): T {
+internal suspend fun <T> withRtsp(url: String, block: suspend (RtspSession) -> T): T {
     val (host, port) = hostPortOf(url) ?: throw CameraHttpException("Bad address")
     val connector = TcpConnector()
     try {
@@ -137,16 +152,8 @@ internal suspend fun rtspVideo(url: String): RtspVideo = withRtsp(url) { it.desc
 
 /** Whether there is a video at [url], which may carry a login; throws [LoginRefusedException] when that is not taken. */
 internal suspend fun rtspAnswers(url: String): Boolean {
-    val c = splitCredentials(url)
-    return withRtsp(c.url) { r ->
-        val first = r.request("DESCRIBE", c.url, "Accept: application/sdp")
-        val user = c.username
-        val answer = if (first.status != 401 || user == null) first else {
-            val password = c.password.orEmpty()
-            val login = first.challenges.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, user, password, "DESCRIBE", c.url, secureRandomBytes(8).toHex()) }
-                ?: basicAuthorization(user, password)
-            r.request("DESCRIBE", c.url, "Accept: application/sdp", "Authorization: $login")
-        }
+    return withRtsp(url) { r ->
+        val answer = r.request("DESCRIBE", splitCredentials(url).url, "Accept: application/sdp")
         if (answer.status == 401) throw LoginRefusedException()
         answer.status == 200 && "m=video" in answer.body
     }

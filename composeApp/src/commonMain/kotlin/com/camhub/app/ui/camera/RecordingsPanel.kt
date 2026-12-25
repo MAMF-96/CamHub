@@ -54,7 +54,24 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.todayIn
 
 /** A recording on the screen in place of the live picture. */
-class Replay(val url: String, val from: LocalDateTime)
+/** What a recorder kept, from [from] on; [address] is where it plays from a given time. */
+class Replay(val from: LocalDateTime, private val parts: List<RecordedPart>, val address: (LocalDateTime) -> String) {
+    /** The time of day after [playedMs] of it: the recorder jumps over gaps without a word. */
+    fun at(playedMs: Long): LocalDateTime {
+        var now = from.time.toMillisecondOfDay().toLong()
+        var left = playedMs
+        for (p in parts) {
+            val end = p.to.time.toMillisecondOfDay().toLong()
+            if (end <= now) continue
+            now = maxOf(now, p.from.time.toMillisecondOfDay().toLong())
+            if (left <= end - now) return on(now + left)
+            left -= end - now
+            now = end
+        }
+        return on(now)
+    }
+    private fun on(ms: Long) = LocalDateTime(from.date, LocalTime.fromMillisecondOfDay(ms.coerceAtMost(86_399_000).toInt()))
+}
 
 private fun LocalTime.short() = "${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}"
 private const val DAY = 86_400
@@ -79,9 +96,8 @@ fun RecordingsPanel(recordings: CameraRecordings, playing: Replay?, seconds: Lon
     LaunchedEffect(recordings) { disks = runCatchingCancellable { recordings.disks() }.getOrDefault(emptyList()) }
     val hint = MaterialTheme.colorScheme.onSurfaceVariant
     val list = parts
-    fun play(from: LocalDateTime) { list?.lastOrNull()?.let { onPlay(Replay(recordings.play(from, it.to), from)) } }
-    // Only right until the first gap, which the recorder jumps over without a word.
-    val now = playing?.takeIf { it.from.date == day }?.let { (it.from.time.toSecondOfDay() + seconds).coerceAtMost(DAY - 1L).toInt() }
+    fun play(from: LocalDateTime) { list?.lastOrNull()?.let { onPlay(Replay(from, list) { at -> recordings.play(at, it.to) }) } }
+    val now = playing?.takeIf { it.from.date == day }?.let { it.at(seconds * 1000).time.toSecondOfDay() }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

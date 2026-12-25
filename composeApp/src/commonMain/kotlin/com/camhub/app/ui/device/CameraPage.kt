@@ -103,7 +103,6 @@ import com.camhub.app.integration.camera.CameraExtras
 import com.camhub.app.integration.camera.CameraFileCards
 import com.camhub.app.integration.camera.CameraFiles
 import com.camhub.app.integration.camera.RecordedCameras
-import com.camhub.app.ui.camera.NativeVideoPlayer
 import com.camhub.app.ui.camera.RecordingsPanel
 import com.camhub.app.ui.camera.Replay
 import kotlinx.datetime.LocalTime
@@ -144,6 +143,7 @@ import com.camhub.app.ui.camera.issueText
 import com.camhub.app.ui.camera.pvBatteryLabel
 import com.camhub.app.ui.camera.rememberCameraFeed
 import com.camhub.app.ui.camera.rememberPlayerFeed
+import com.camhub.app.ui.camera.rememberReplayFeed
 import com.camhub.app.ui.camera.rememberElapsed
 import com.camhub.app.ui.camera.rememberTalkController
 import com.camhub.app.ui.camera.savePhoto
@@ -218,7 +218,8 @@ private fun Page(
     val talk = rememberTalkController(d.id)
     // Above the layout: turning the phone or opening a panel never touches the stream or a recording.
     val feed = rememberCameraFeed(d, muted || talk.talking, maxFps = 30)
-    val canListen = (native && d.hasAudio != false) || feed?.audio != null
+    val replayFeed = rememberReplayFeed(d, replay, muted || talk.talking) { replayed = it }
+    val canListen = if (replayFeed != null) replayFeed.audio != null else (native && d.hasAudio != false) || feed?.audio != null
     val talkIssue = talk.issue
     val recorder = remember(d.id) { CameraRecorder() }
     val shown = rememberPlayerFeed(d, recorder.recording)
@@ -270,7 +271,7 @@ private fun Page(
     val ownPhoto = feed == null && d.isOnline && extras.any { it.key == "photo" }
     val ownRecord = if (feed == null && d.isOnline) extras.firstOrNull { it.key == "record" } as? ExtraControl.Toggle else null
     // What the phone itself can save. PV cameras do it on their card.
-    val source = feed ?: shown.takeIf { native && pv == null && d.isOnline }
+    val source = replayFeed ?: feed ?: shown.takeIf { native && pv == null && d.isOnline }
     val canPhoto = source != null || ownPhoto || (pvReady && pvState?.recording != true)
     val canRecord = source?.canRecord == true || ownRecord != null || pvReady
     val recording = recorder.recording || ownRecord?.on == true || (feed == null && pvState?.recording == true)
@@ -298,10 +299,12 @@ private fun Page(
         else if (!MediaLibrary.canOpen || !MediaLibrary.open(item)) notice = CaptureNotice(t("No app on this phone opens ", "لا تطبيق على هذا الهاتف يفتح ") + item.name, isError = true)
     }
 
+    // One video holds either: the live picture or a recording.
+    LaunchedEffect(replay) { if (recorder.recording) notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, t("Video", "الفيديو")) }
     SystemBackHandler { if (full) toggleFull() else if (replay != null) replay = null else onClose() }
 
     // A quick drop mends itself: only what lasts is worth a word over a good picture.
-    val error = feed?.error
+    val error = if (replayFeed != null) null else feed?.error
     var problem by remember(feed) { mutableStateOf<String?>(null) }
     LaunchedEffect(error) { problem = null; if (error != null) { delay(3_000); problem = error } }
 
@@ -347,8 +350,8 @@ private fun Page(
     fun Picture(modifier: Modifier) = Box(modifier) {
         CompositionLocalProvider(LocalNightBoost provides boost) {
             val zoomed = Modifier.fillMaxSize().zoomable(d.id)
-            val r = replay
-            if (r != null) key(r) { NativeVideoPlayer(r.url, muted, zoomed, onPosition = { replayed = it }, feed = shown) }
+            // Recorders often keep a picture at half its width (960 x 1080).
+            if (replayFeed != null) CameraFeedView(replayFeed, zoomed, if (replayFeed.frame?.let { it.width < it.height } == true && d.look.turn % 180 == 0) ContentScale.FillBounds else ContentScale.Fit)
             else if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted, playerFeed = shown)
         }
         if (flash.value > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value)))
@@ -356,7 +359,7 @@ private fun Page(
         val badge = Modifier.align(Alignment.TopCenter).padding(top = if (full) 66.dp else 10.dp)
         RecordingBadge(recorder, arabic, badge)
         replay?.let { r ->
-            val at = LocalTime.fromSecondOfDay((r.from.time.toSecondOfDay() + replayed / 1000).coerceAtMost(86_399).toInt())
+            val at = LocalTime.fromSecondOfDay(r.at(replayed).time.toSecondOfDay())
             Text(
                 t("Recording", "تسجيل") + " ${r.from.date} $at", badge.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
                 style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,

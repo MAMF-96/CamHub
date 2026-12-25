@@ -1,5 +1,6 @@
 package com.camhub.app
 
+import kotlinx.coroutines.flow.take
 import com.camhub.app.discovery.CameraProbeOptions
 import com.camhub.app.discovery.FoundCameraKind
 import com.camhub.app.discovery.LanCameraDetector
@@ -130,5 +131,28 @@ class MoreCamerasLiveTest {
         }
         assertFailsWith<LoginRefusedException> { Esee.cameras(CameraAddress("esee://admin:no@127.0.0.1:8096", Esee.PORT)) }
         assertEquals(null, Esee.cameras(CameraAddress("esee://127.0.0.1:8092", Esee.PORT)), "another web server")
+    }
+
+    @Test fun aHikvisionRecordingPlays() = live {
+        val units = mutableListOf<ByteArray>()
+        var sound = 0
+        val decoder = VideoPictures { h265, _, _ ->
+            assertEquals(false, h265)
+            object : com.camhub.app.media.VideoToJpeg { override fun feed(unit: ByteArray): List<ByteArray> { units += unit; return listOf(unit) }; override fun close() {} }
+        }
+        val url = "rtsp://admin:cam123@127.0.0.1:8104/Streaming/tracks/101/?starttime=20260301T091510Z&endtime=20260301T184230Z"
+        val seen = withTimeout(15_000) { com.camhub.app.integration.camera.recordedPictures(url, { sound += it.size }, decoder).take(30).toList() }
+        // 20 pictures a second.
+        assertEquals((0L until 30).map { it * 50 }, seen.map { it.atMs })
+        assertTrue(sound > 5_000, "$sound samples")
+        // The film goes round after 20.
+        assertTrue(units[0].contentEquals(units[20]) && !units[0].contentEquals(units[1]))
+        // Said goodbye to: over, and no error. The last picture stays out, only a next one would complete it.
+        assertEquals(25, withTimeout(8_000) { com.camhub.app.integration.camera.recordedPictures(url.replace("101", "201"), {}, decoder).toList() }.size)
+        // A decoder that fails is no end.
+        val broken = VideoPictures { _, _, _ -> error("cannot") }
+        assertEquals("cannot", assertFailsWith<IllegalStateException> { withTimeout(8_000) { com.camhub.app.integration.camera.recordedPictures(url, {}, broken).toList() } }.message)
+        val e = assertFailsWith<com.camhub.app.integration.camera.LoginRefusedException> { withTimeout(15_000) { com.camhub.app.integration.camera.recordedPictures(url.replace("cam123", "no"), {}, decoder).toList() } }
+        assertEquals("Wrong user name or password", e.message)
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -91,7 +90,7 @@ private object SharedPlayers {
 
 @OptIn(UnstableApi::class)
 @Composable
-actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean, onPosition: ((Long) -> Unit)?, feed: CameraFeed?) {
+actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean, feed: CameraFeed?) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     var buffering by remember(url) { mutableStateOf(true) }
@@ -102,7 +101,10 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
         player = p
         buffering = p.playbackState != Player.STATE_READY
         val listener = object : Player.Listener {
-            override fun onPlayerError(e: PlaybackException) { error = e.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase() }
+            override fun onPlayerError(e: PlaybackException) {
+                // The code alone is often "unspecified".
+                error = (e.cause?.message ?: e.errorCodeName.removePrefix("ERROR_CODE_").replace('_', ' ').lowercase()).replace(Regex("(\\w+://)[^@/\\s]*@"), "$1").take(160)
+            }
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                 if (state == Player.STATE_READY) error = null
@@ -133,8 +135,6 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
         if (paused) { pl.stop(); error = null }
         else if (pl.playbackState == Player.STATE_IDLE) { pl.prepare(); pl.play() }
     }
-    val tell by rememberUpdatedState(onPosition)
-    LaunchedEffect(p, onPosition != null) { while (p != null && onPosition != null) { if (p.playbackState == Player.STATE_READY) tell?.invoke(p.currentPosition); delay(500) } }
     // Auto-retry after network hiccups (camera rebooted, Wi-Fi roam…).
     LaunchedEffect(p, error, attempt, paused) {
         if (p != null && error != null && !paused) { delay(5_000); p.prepare(); attempt++ }
@@ -174,7 +174,7 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
 private suspend fun jpegOf(view: TextureView, player: ExoPlayer, w: Int, h: Int): ByteArray? {
     val v = player.videoSize
     if (v.width <= 0 || v.height <= 0 || !view.isAvailable) return null
-    // A video only while it moves, not with the app in the background; a photo also of the last picture of a recording.
+    // A video only while it moves, not with the app in the background; a photo also when it has ended.
     if (if (w > 0) !player.isPlaying else player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED) return null
     // Many recorders send a picture squeezed to half its width.
     val picture = if (w > 0) view.getBitmap(w, h) else view.getBitmap((v.width * v.pixelWidthHeightRatio).roundToInt(), v.height)

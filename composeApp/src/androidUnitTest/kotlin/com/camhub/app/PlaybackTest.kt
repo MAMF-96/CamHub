@@ -48,4 +48,11 @@ class PlaybackTest {
         assertEquals(at(8), startAt(parts, 0))
         assertNull(startAt(parts, 14 * 3600))
     }
+
+    @Test fun timeOfDayOverGaps() {
+        fun t(h: Int, m: Int) = LocalDateTime(2026, 3, 1, h, m)
+        val r = com.camhub.app.ui.camera.Replay(t(8, 0), listOf(RecordedPart(t(0, 0), t(9, 0), false), RecordedPart(t(12, 0), t(13, 0), true))) { "" }
+        val minutes = listOf(0, 59, 60, 61, 90, 120, 500).map { r.at(it * 60_000L) }
+        assertEquals(listOf(t(8, 0), t(8, 59), t(9, 0), t(12, 1), t(12, 30), t(13, 0), t(13, 0)), minutes)
+    }
 }

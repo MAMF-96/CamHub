@@ -351,6 +351,8 @@ class DeviceSmokeTest {
         startsWith("Recording ")
         photo("recorder_playback")
         colourful()
+        tap { desc("Listen") }
+        record("recorder_playback_recorded")
         tap { scrollTo(By.text("Back to live"), "Back to live") }
         back()
     }

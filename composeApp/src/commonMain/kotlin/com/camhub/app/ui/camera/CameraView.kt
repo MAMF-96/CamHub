@@ -78,7 +78,7 @@ val LocalCameraHttpClient = staticCompositionLocalOf<HttpClient> { fallbackCamer
  * (PV / Novatek cameras need RTSP closed while they switch mode for a photo or recording). [feed] gets its pictures.
  */
 @Composable
-expect fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier = Modifier, fallbackSnapshotUrl: String? = null, paused: Boolean = false, onPosition: ((Long) -> Unit)? = null, feed: CameraFeed? = null)
+expect fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier = Modifier, fallbackSnapshotUrl: String? = null, paused: Boolean = false, feed: CameraFeed? = null)
 
 /** Live picture for a CAMERA device, whatever its transport. Cancels its network work on leaving composition. */
 @Composable

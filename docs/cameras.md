@@ -28,7 +28,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 
 ## Recorders (DVR, NVR, XVR)
 
-One entry gives one camera per channel. On a real Hikvision DVR the live picture, the motion settings and the disk were seen working. Everything else was only tried against the simulators in `tools/camera-sim`.
+One entry gives one camera per channel. On a real Hikvision DVR the live picture, the motion settings, the disk and the list of recordings were seen working. Everything else was only tried against the simulators in `tools/camera-sim`.
 
 | Kind | How the cameras are found | Live view | Stills | Turning |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ One entry gives one camera per channel. On a real Hikvision DVR the live picture
 - Known RTSP patterns: Hikvision, Dahua, Uniview, TVT, Reolink, Raysharp / older Swann, Xiongmai / Longse, Hanwha, Axis, GeoVision. They come from community lists.
 - Another pattern: protocol RTSP and a stream path with `{n}` for the number of the camera, for example `/live/ch{n}/main`. With a port of its own: `rtsp://192.168.1.60:8554/ch{n}`.
 - HTTP and RTSP have to be on in the recorder.
-- Recordings (Hikvision `ContentMgmt/search` and `Streaming/tracks`, Dahua `mediaFileFind` and `cam/playback`) play over RTSP in the recorder's own time. No download: recorders hand out files that phones cannot play.
+- Recordings (Hikvision `ContentMgmt/search` and `Streaming/tracks`, Dahua `mediaFileFind` and `cam/playback`) play over RTSP in the recorder's own time, H.264 and H.265 with G.711 sound, about 12 pictures a second. The app reads them itself (`RtspRecording.kt`): ExoPlayer wants `sprop-parameter-sets`, which Hikvision leaves out here. No download: recorders hand out files that phones cannot play.
 - Settings: motion detection (Hikvision also sensitivity), restart, disk state. Hidden from users without the right to them.
 - Alarms by the device itself: Hikvision `alertStream` (and `callStatus` of door stations), Dahua `eventManager`, ONVIF PullPoint (single cameras only), Reolink, XMEye, DoorBird `monitor.cgi`.
 - Away address: tried when the home address does not answer. A login without Digest is refused there.

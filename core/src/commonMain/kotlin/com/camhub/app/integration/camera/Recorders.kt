@@ -122,6 +122,7 @@ abstract class RecorderIntegration(config: IntegrationConfig, logger: DebugLogge
         if (away != null) DigestHosts.addOutside(at)
         val said = hello(p.host, p.web) ?: ""
         place = p
+        if (away != null) DigestHosts.addOutside("$host:$rtsp")
         model = said
     }
 

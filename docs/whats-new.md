@@ -1,5 +1,12 @@
 # What's new
 
+## 1.11.2
+
+- Fixed: recordings of a Hikvision recorder were listed but did not play (“RTSP: io unspecified”). Cam Hub now plays recordings by itself, without the phone's own player, which does not understand these recorders.
+- Leave the app and come back: the recording goes on where it was.
+- Videos you save from a recording have sound when the recorder kept sound in the G.711 format.
+- When a live picture does not come, the message says why.
+
 ## 1.11.1
 
 - Fixed: the recordings of a Hikvision or Dahua recorder ended with an error (“?”) instead of a list.

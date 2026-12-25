@@ -203,7 +203,7 @@ The live picture stays on top. Everything else is below it.
 | Loudspeaker | Sound on or off |
 | Big white circle | Takes a photo. LawMate and some action cameras save it on their own memory card |
 | Microphone | Hold it and talk |
-| Red dot | Starts a video, tap again to stop. Grey when this camera cannot do it. Videos from recorders and other RTSP cameras have no sound |
+| Red dot | Starts a video, tap again to stop. Grey when this camera cannot do it. Live videos from recorders and other RTSP cameras have no sound |
 
 You only see the loudspeaker and the microphone when the camera can do that.
 

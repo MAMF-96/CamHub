@@ -35,6 +35,12 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.buffer
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
+import com.camhub.app.integration.camera.LoginRefusedException
+import com.camhub.app.integration.camera.RecordingSilentException
+import com.camhub.app.integration.camera.recordedPictures
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -54,7 +60,7 @@ class CameraFeed internal constructor(val kind: CameraStreamKind) {
     /** V720 camera's media + SD card while connected. */
     var v720: V720Stream? = null; internal set
     /** Microphone PCM (8 kHz mono) where the camera has one we can read (V720, Z-IoT). */
-    var audio: Flow<ShortArray>? = null; internal set
+    var audio by mutableStateOf<Flow<ShortArray>?>(null); internal set
     var look by mutableStateOf(PictureLook()); internal set
     /** Takes the picture on the screen out of the platform's player, as a JPEG of that size (0 = its own); null before the first one. */
     internal var grab: (suspend (width: Int, height: Int) -> ByteArray?)? = null
@@ -107,17 +113,7 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
             }
         }
     }
-    LaunchedEffect(audio, started, muted) {
-        if (!started || audio == null || muted) return@LaunchedEffect
-        withContext(audioDispatcher) {
-            val player = openPcmPlayer(ALaw.SAMPLE_RATE) ?: return@withContext
-            try {
-                audio.buffer(32, BufferOverflow.DROP_OLDEST).collect { player.write(it) }
-            } finally {
-                player.close()
-            }
-        }
-    }
+    PlaySound(audio, started && !muted)
     return feed
 }
 
@@ -141,6 +137,55 @@ fun rememberPlayerFeed(device: SmartDevice, recording: Boolean): CameraFeed {
             delay((80 - (currentTimeMillis() - t0)).coerceAtLeast(20))
         }
     }
+    return feed
+}
+
+@Composable
+private fun PlaySound(audio: Flow<ShortArray>?, on: Boolean) = LaunchedEffect(audio, on) {
+    if (audio == null || !on) return@LaunchedEffect
+    withContext(audioDispatcher) {
+        val player = openPcmPlayer(ALaw.SAMPLE_RATE) ?: return@withContext
+        try {
+            audio.buffer(32, BufferOverflow.DROP_OLDEST).collect { player.write(it) }
+        } finally {
+            player.close()
+        }
+    }
+}
+
+/** A recording of a recorder, like a live picture. [onPosition] hears how far it is; coming back to the app goes on there. */
+@Composable
+fun rememberReplayFeed(device: SmartDevice, replay: Replay?, muted: Boolean, onPosition: (Long) -> Unit): CameraFeed? {
+    if (replay == null) return null
+    val arabic = LocalStrings.current.isArabic
+    val started = rememberIsStarted()
+    val feed = remember(replay) { CameraFeed(CameraStreamKind.MJPEG) }
+    val sounds = remember(replay) { MutableSharedFlow<ShortArray>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST) }
+    val position = remember(replay) { LongArray(1) }
+    val tell by rememberUpdatedState(onPosition)
+    SideEffect { feed.look = device.look }
+    LaunchedEffect(feed, started) {
+        while (started) {
+            val before = position[0]
+            val from = replay.at(before)
+            val end = runCatchingCancellable {
+                recordedPictures(replay.address(from)) { feed.audio = sounds; sounds.tryEmit(it) }.buffer(2).flowOn(Dispatchers.Default).collect { p ->
+                    feed.latestJpeg = p.jpeg
+                    feed.jpegFlow.tryEmit(p.jpeg)
+                    decodeJpeg(p.jpeg)?.let { feed.frame = it; feed.error = null }
+                    position[0] = before + p.atMs
+                    tell(position[0])
+                }
+            }
+            // Quiet again right where it had gone quiet: that was the end.
+            val why = end.exceptionOrNull()?.takeUnless { it is RecordingSilentException && before > 0 && position[0] == before }
+            feed.error = why?.let { it.message ?: it::class.simpleName } ?: if (arabic) "انتهى التسجيل" else "The recording is over"
+            // A few wrong logins lock a recorder.
+            if (why == null || why is LoginRefusedException) break
+            delay(5_000)
+        }
+    }
+    PlaySound(feed.audio, started && !muted)
     return feed
 }
 

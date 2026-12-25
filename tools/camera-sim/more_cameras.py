@@ -432,17 +432,19 @@ def dahua(jpeg):
     return Dahua
 
 def recorder_video(sk):
-    """The Hikvision recorder's RTSP, over the one connection: the same film for every camera and every recording."""
+    """The Hikvision recorder's RTSP, over the one connection: the same film for every camera and every recording. Those of camera 2 are over after a second."""
     f, md, lock, going = sk.makefile("rb"), lambda t: hashlib.md5(t.encode()).hexdigest(), threading.Lock(), threading.Event()
     nals = lambda u: [n for n in re.split(rb"\x00\x00\x00\x01|\x00\x00\x01", u) if n]
     sets = ",".join(base64.b64encode(n).decode() for n in nals(UNITS[0]) if n[0] & 31 in (7, 8))
     sdp = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=Media\r\nt=0 0\r\na=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1;sprop-parameter-sets=%s\r\na=control:trackID=1\r\n" % sets
-    def play():
+    # As a real one describes a recording: by the clock, without the parameters of the picture.
+    tape = "v=0\r\no=- 1109162014219182 0 IN IP4 0.0.0.0\r\ns=HIK Media Server V4.32.110\r\nc=IN IP4 0.0.0.0\r\nt=0 0\r\na=control:*\r\nb=AS:4106\r\na=range:clock=20260301T091510Z-20260301T184230Z\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=fmtp:96 profile-level-id=4D0014;packetization-mode=0\r\na=control:trackID=video\r\nb=AS:4096\r\nm=audio 0 RTP/AVP 0\r\na=rtpmap:0 PCMU/8000\r\na=control:trackID=audio\r\nb=AS:10\r\na=appversion:1.0\r\n"
+    def play(recorded, short):
         seq, i, t0 = 0, 0, time.time()
         while not going.is_set():
             unit = nals(UNITS[i % len(UNITS)]); packets = []
             for k, n in enumerate(unit):
-                last = k == len(unit) - 1
+                last = k == len(unit) - 1 or recorded and n[0] & 31 in (7, 8)
                 if len(n) <= 1400: packets.append((n, last)); continue
                 cut = [n[a:a + 1398] for a in range(1, len(n), 1398)]
                 packets += [(bytes([n[0] & 0xE0 | 28, n[0] & 31 | (0x80 if j == 0 else 0) | (0x40 if j == len(cut) - 1 else 0)]) + c, last and j == len(cut) - 1) for j, c in enumerate(cut)]
@@ -450,7 +452,11 @@ def recorder_video(sk):
                 rtp = struct.pack(">BBHII", 0x80, 96 | (0x80 if end else 0), seq & 0xFFFF, i * 4500 & 0xFFFFFFFF, 7) + data; seq += 1
                 try:
                     with lock: sk.sendall(b"$\0" + struct.pack(">H", len(rtp)) + rtp)
+                    if recorded and end:
+                        with lock: sk.sendall(b"$\2" + struct.pack(">HBBHII", 412, 0x80, 0x80, i & 0xFFFF, i * 400, 8) + b"\x80" * 400)
                 except OSError: return
+            if short and i == 25:
+                with lock: sk.sendall(b"$\1" + struct.pack(">HBBHIIIIIIBBHI", 36, 0x80, 200, 6, 7, 0, 0, 0, 0, 0, 0x81, 203, 1, 7)); return
             i += 1; time.sleep(max(0, t0 + i / 20 - time.time()))
     try:
         while first := f.read(1):
@@ -462,11 +468,11 @@ def recorder_video(sk):
             a = dict(re.findall(r'(\w+)="?([^",]+)"?', h.get("authorization", ""))); status, extra, body = "200 OK", "", ""
             if method == "OPTIONS": extra = "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER\r\n"
             elif a.get("response") != md(":".join([md(f"{USER}:DVR:{PASSWORD}"), "n0nce", md(f"{method}:{a.get('uri')}")])): status, extra = "401 Unauthorized", 'WWW-Authenticate: Digest realm="DVR", nonce="n0nce"\r\n'
-            elif method == "DESCRIBE": STATE["recorder"].append("video " + url.split("8104", 1)[-1]); extra, body = "Content-Type: application/sdp\r\n", sdp
-            elif method == "SETUP": extra = "Session: 1;timeout=60\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n"
-            elif method == "PLAY": extra = "Session: 1\r\nRange: npt=0.000-\r\n"
+            elif method == "DESCRIBE": STATE["recorder"].append("video " + url.split("8104", 1)[-1]); extra, body = "Content-Type: application/sdp\r\n", tape if "/tracks/" in url else sdp
+            elif method == "SETUP": extra = "Session: 1;timeout=60\r\nTransport: RTP/AVP/TCP;unicast;interleaved=%s\r\n" % ("2-3" if "trackID=audio" in url else "0-1")
+            elif method == "PLAY": extra = "Session: 1\r\nRange: %s\r\n" % ("clock=20260301T091510Z-" if "/tracks/" in url else "npt=0.000-")
             with lock: sk.sendall(f"RTSP/1.0 {status}\r\nCSeq: {h['cseq']}\r\n{extra}Content-Length: {len(body)}\r\n\r\n{body}".encode())
-            if method == "PLAY" and status == "200 OK": threading.Thread(target=play, daemon=True).start()
+            if method == "PLAY" and status == "200 OK": threading.Thread(target=play, args=("/tracks/" in url, "/tracks/201" in url), daemon=True).start()
             if method == "TEARDOWN": return
     finally: going.set()
 
