@@ -34,6 +34,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -193,6 +195,26 @@ class RawCamerasLiveTest {
         card.deleteFile(files[2])
         assertEquals(2, card.listFiles().size)
         assertEquals(1, told("htcre").drop(before).count { it.startsWith("501") })
+    }
+
+    /** Settings and files while the picture is on: it pauses, and comes back. */
+    @Test fun htcReWhileWatched() = live {
+        val d = camera(IntegrationKind.HTC_RE, 9100, password = "sesame123")
+        val before = told("htcre").size
+        var pictures = 0
+        coroutineScope {
+            val watch = launch { mjpegFrames(http, d.streamUrl!!).collect { pictures++ } }
+            withTimeout(15_000) { while (pictures < 3) delay(50) }
+            extras(d).set("BEEP", 3)
+            assertEquals(3, (extras(d).controls.value.first { it.key == "BEEP" } as ExtraControl.Choice).selected)
+            assertTrue(assertNotNull(CameraFileCards.get(d.id)).listFiles().isNotEmpty())
+            val seen = pictures
+            withTimeout(15_000) { while (pictures < seen + 3) delay(50) }
+            watch.cancelAndJoin()
+        }
+        val said = told("htcre").drop(before)
+        assertTrue("stuck" !in said && said.none { it.startsWith("501") }, said.toString())
+        assertTrue(hub.cameras.value.first { it.id == d.id }.isOnline)
     }
 
     /** The phone's Wi-Fi fails, so the camera's own is tried and remembered; there it is found by searching. */

@@ -105,7 +105,8 @@ class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
 
     override suspend fun open(password: String, own: Boolean): HtcReLink = opening.withLock {
         if (own && declined) throw HtcReWifiException("The phone was not allowed to join it. Tap Connect to try again")
-        if (CameraHotspot.state.value.let { it == HotspotState.JOINED || it == HotspotState.JOINING }) failed("The phone is on another camera's Wi-Fi; leave that first")
+        // Its own, left a moment ago, may still be there.
+        if (withTimeoutOrNull(3_000) { CameraHotspot.state.first { it != HotspotState.JOINED && it != HotspotState.JOINING } } == null) failed("The phone is on another camera's Wi-Fi; leave that first")
         val device = find(12_000) ?: failed("No HTC RE near. Switch it on (hold it in the hand) and bring it close")
         val gatt = ReGatt(app, device)
         var ready = false
@@ -113,9 +114,19 @@ class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
             gatt.connect()
             gatt.logIn(password)
             val old = gatt.listen()
-            try { if (own) ownWifi(gatt, old) else direct(gatt, old) } catch (e: CameraHttpException) { throw HtcReWifiException(e.message.orEmpty()) }.also { ready = true }
+            try { if (own) ownWifi(gatt, old) else direct(gatt, old) } catch (e: CameraHttpException) { throw HtcReWifiException(e.message.orEmpty()) }.also { ready = true; gatt.whisper() }.let(::awake)
         } finally {
             if (!ready) gatt.close()
+        }
+    }
+
+    /** Without it the phone's Wi-Fi naps between packets, and the picture stutters. */
+    @Suppress("DEPRECATION")
+    private fun awake(link: HtcReLink): HtcReLink {
+        val lock = app.getSystemService(WifiManager::class.java)?.createWifiLock(if (Build.VERSION.SDK_INT >= 29) WifiManager.WIFI_MODE_FULL_LOW_LATENCY else WifiManager.WIFI_MODE_FULL_HIGH_PERF, "CamHub:re")
+            ?.apply { setReferenceCounted(false); acquire() }
+        return object : HtcReLink by link {
+            override fun close() { lock?.release(); link.close() }
         }
     }
 
@@ -321,6 +332,9 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
         }
         failed("The camera does not wake up")
     }
+
+    /** Bluetooth and Wi-Fi share the camera's 2.4 GHz antenna: from now on it only has to stay connected. */
+    fun whisper() { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER) }
 
     /** Has the camera open a Wi-Fi; its name and password. */
     suspend fun openWifi(): Pair<String, String> {

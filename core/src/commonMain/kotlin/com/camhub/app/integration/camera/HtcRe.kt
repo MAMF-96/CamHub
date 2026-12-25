@@ -29,8 +29,11 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -178,6 +181,53 @@ internal class HtcRe private constructor(private val host: String, private val l
         return number
     }
 
+    /** Live picture on. */
+    private val viewing = MutableStateFlow(false)
+    private val holds = MutableStateFlow(0)
+    val watched get() = viewing.value || holds.value > 0
+
+    /** While it sends the live picture a real one does not answer to these, so the picture pauses. */
+    private suspend fun <T> quietly(block: suspend () -> T): T {
+        holds.update { it + 1 }
+        try {
+            withTimeoutOrNull(10_000) { viewing.first { !it } }
+            return block()
+        } finally {
+            holds.update { it - 1 }
+        }
+    }
+
+    fun frames(): Flow<ByteArray> = channelFlow {
+        var before = false
+        holds.map { it > 0 }.distinctUntilChanged().collectLatest { held ->
+            if (held) return@collectLatest
+            // More may follow, as with the previews of a list.
+            if (before) delay(1_500)
+            before = true
+            viewing.value = true
+            try {
+                var count = 0
+                var since = currentTimeMillis()
+                var slow = 0
+                // UDP as in its own app: over TCP late pictures pile up.
+                rtspJpegFrames(startView(), udpFirst = true).collect { p ->
+                    send(p)
+                    count++
+                    val ms = currentTimeMillis() - since
+                    if (ms >= 2_000) {
+                        slow = if (count * 1_000L / ms < 12) slow + 1 else 0
+                        count = 0; since += ms
+                        if (slow > 3 && !small) { small = true; this@channelFlow.launch { runCatchingCancellable { ask(233, byteArrayOf(1)) } } }
+                    }
+                }
+            } finally {
+                withContext(NonCancellable) { runCatching { stopView() }; viewing.value = false }
+            }
+        }
+    }
+    /** The connection is too slow for the medium size. */
+    private var small = false
+
     /** A file is on its way, which can take minutes. */
     @Volatile private var transferring = false
     private var stopLater = false
@@ -204,7 +254,7 @@ internal class HtcRe private constructor(private val host: String, private val l
     }
 
     /** What follows the status byte. */
-    private suspend fun ask(command: Int, body: ByteArray = ByteArray(0), timeoutMs: Long = 20_000): ByteArray {
+    private suspend fun ask(command: Int, body: ByteArray = ByteArray(0), timeoutMs: Long = 30_000): ByteArray {
         if (transferring) throw HtcReRefusal(command, 17)
         return alone(timeoutMs) { checked(command, lines[1].input.frame(command, write(command, body)).body, 0) }
     }
@@ -216,13 +266,15 @@ internal class HtcRe private constructor(private val host: String, private val l
     }
 
     private suspend fun hello() {
-        val r = ask(501, PHONE + le32Bytes(1), 6_000)
+        val r = ask(501, PHONE + le32Bytes(1), 10_000)
         if (r.size < 24 || !r.copyOf(16).contentEquals(CAMERA)) throw CameraHttpException("Not an HTC RE")
         firmware = r.le32(20)
         scope.launch {
             runCatchingCancellable {
                 val events = lines[2].input
                 while (true) {
+                    // It says something every few seconds; when not, ask whether it is still there. That hangs up if it is not.
+                    if (withTimeoutOrNull(30_000) { events.awaitContent(); true } == null) { try { doing() } catch (_: HtcReRefusal) { }; continue }
                     val h = events.readByteArray(12)
                     if (h.le32(4) !in 12..4_096) throw CameraHttpException("Unexpected answer")
                     events.readByteArray(h.le32(4) - 12)
@@ -240,18 +292,19 @@ internal class HtcRe private constructor(private val host: String, private val l
     suspend fun timelapse(on: Boolean) { ask(if (on) 327 else 328) }
 
     /** Percent; on a charger the number stands one further on. */
-    suspend fun battery(): Int? = ask(231, timeoutMs = 8_000).let { b -> if (b.isNotEmpty() && b.u8(0) == 255) b.getOrNull(1) else b.getOrNull(0) }?.toInt()?.takeIf { it in 0..100 }
+    suspend fun battery(): Int? = ask(231).let { b -> if (b.isNotEmpty() && b.u8(0) == 255) b.getOrNull(1) else b.getOrNull(0) }?.toInt()?.takeIf { it in 0..100 }
 
     /** 0 nothing, 1 time-lapse, 2 recording, 3 playing, 4 working on a picture, 5 time-lapse paused. */
-    suspend fun doing(): Int = ask(201, timeoutMs = 8_000).let { if (it.isEmpty()) 0 else it.u8(0) }
+    suspend fun doing(): Int = ask(201).let { if (it.isEmpty()) 0 else it.u8(0) }
 
     /** Null = this camera does not have it. */
     suspend fun setting(s: HtcReSetting): Int? = try { ask(s.get).getOrNull(0)?.toInt() } catch (e: HtcReRefusal) { if (e.busy) throw e else null }
-    suspend fun set(s: HtcReSetting, value: Int) { ask(s.set, byteArrayOf(value.toByte())) }
+    suspend fun settings(): Map<HtcReSetting, Int> = quietly { HtcReSetting.entries.mapNotNull { k -> setting(k)?.let { k to it } }.toMap() }
+    suspend fun set(s: HtcReSetting, value: Int) { quietly { ask(s.set, byteArrayOf(value.toByte())) } }
 
     suspend fun space(): HtcReSpace? {
         // What is left per mode (5 bytes each) stands before it.
-        val r = ask(213, byteArrayOf(0), 8_000)
+        val r = ask(213, byteArrayOf(0))
         return if (r.size < 16) null else HtcReSpace(r.le64(r.size - 16), r.le64(r.size - 8))
     }
 
@@ -260,35 +313,35 @@ internal class HtcRe private constructor(private val host: String, private val l
         val before = liveReady.value
         // Photo view; older ones know no other.
         if (firmware >= 7090) ask(261, byteArrayOf(0))
-        ask(234, le16Bytes(2400)); ask(233, byteArrayOf(2)); ask(235, byteArrayOf(2))
+        ask(234, le16Bytes(2400)); ask(233, byteArrayOf(if (small) 1 else 2)); ask(235, byteArrayOf(2))
         val url = htcReLiveUrl(host, ask(130).decodeToString())
         withTimeoutOrNull(4_000) { liveReady.first { it != before } }
         return url
     }
 
-    suspend fun stopView() { if (transferring) stopLater = true else ask(131, timeoutMs = 3_000) }
+    suspend fun stopView() { if (transferring) stopLater = true else ask(131) }
 
     /** Newest first, at most 200: the name of each takes a question of its own. */
-    suspend fun files(): List<Pair<Int, PvFile>> {
+    suspend fun files(): List<Pair<Int, PvFile>> = quietly {
         val list = ask(401, byteArrayOf(0) + le16Bytes(0) + le16Bytes(200) + 1)
         // Handle, time, date, type: the two in the middle as on a FAT disk.
-        return (0..list.size - 9 step 9).sortedByDescending { (list.le16(it + 6) shl 16).toUInt() or list.le16(it + 4).toUInt() }.take(200).mapNotNull { at ->
+        (0..list.size - 9 step 9).sortedByDescending { (list.le16(it + 6) shl 16).toUInt() or list.le16(it + 4).toUInt() }.take(200).mapNotNull { at ->
             val handle = list.le32(at)
             val file = try { htcReFile(ask(404, le32Bytes(handle)), list.le16(at + 6), list.le16(at + 4)) } catch (e: HtcReRefusal) { if (e.busy) throw e else null }
             file?.let { handle to it }
         }.also { if (it.isEmpty() && list.size >= 9) throw CameraHttpException("The camera does not tell its files") }
     }
 
-    suspend fun delete(handle: Int) { ask(408, le32Bytes(handle) + le32Bytes(0)) }
+    suspend fun delete(handle: Int) { quietly { ask(408, le32Bytes(handle) + le32Bytes(0)) } }
 
-    suspend fun download(handle: Int, take: suspend (ByteArray) -> Unit) {
+    suspend fun download(handle: Int, take: suspend (ByteArray) -> Unit) = quietly {
         try { pieces(405, lines[3], le32Bytes(handle) + le32Bytes(0), null) { transferring = true; take(it) } } finally { transferring = false }
         if (stopLater) { stopLater = false; runCatchingCancellable { stopView() } }
     }
-    suspend fun thumbnail(handle: Int): ByteArray {
+    suspend fun thumbnail(handle: Int): ByteArray = quietly {
         var jpeg = ByteArray(0)
         pieces(402, lines[4], le32Bytes(handle), 20_000) { jpeg += it; if (jpeg.size > MAX_FRAME) throw CameraHttpException("Unexpected answer") }
-        return jpeg
+        jpeg
     }
 
     /** Gives [take] a file in pieces, which come on [line]. */
@@ -313,7 +366,9 @@ internal class HtcRe private constructor(private val host: String, private val l
         lines.forEach { runCatching { it.close() } }
         connector.close()
         scope.cancel()
+        onClosed()
     }
+    var onClosed: () -> Unit = {}
 
     companion object {
         const val PORT = 9000
@@ -379,11 +434,7 @@ private val sessions = MutableStateFlow<Map<String, HtcRe>>(emptyMap())
 
 internal fun htcReFrames(url: String): Flow<ByteArray> = channelFlow {
     val camera = sessions.value[url] ?: throw CameraHttpException("Camera not answering")
-    try {
-        rtspJpegFrames(camera.startView()).collect { send(it) }
-    } finally {
-        withContext(NonCancellable) { runCatching { camera.stopView() } }
-    }
+    camera.frames().collect { send(it) }
 }
 
 class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "htc_re", intervalMs = 10_000), CameraFiles {
@@ -395,6 +446,7 @@ class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
     private var doing = 0
     private var settings = emptyMap<HtcReSetting, Int>()
     private var asked = false
+    private var skipped = 0
     private var handles = emptyMap<String, Int>()
 
     private fun ready() = camera?.takeIf { it.open } ?: throw CameraHttpException("Camera not answering")
@@ -414,6 +466,7 @@ class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
         }
         camera = made
         asked = false; doing = 0; battery = null; space = null
+        made.onClosed = ::pollSoon
         made.ready()
         sessions.update { it + (url to made) }
         return made
@@ -484,10 +537,13 @@ class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
     override suspend fun check() {
         val c = connect()
         // It may not tell while it is busy, and is there all the same.
-        if (!asked) try { settings = HtcReSetting.entries.mapNotNull { k -> c.setting(k)?.let { k to it } }.toMap(); asked = true } catch (_: HtcReRefusal) { }
-        try { doing = c.doing() } catch (_: HtcReRefusal) { }
-        try { battery = c.battery() } catch (_: HtcReRefusal) { }
-        try { space = c.space() } catch (e: HtcReRefusal) { if (!e.busy) space = null }
+        if (!asked) try { settings = c.settings(); asked = true } catch (_: HtcReRefusal) { }
+        // With the live picture on, only now and then: it has enough to do.
+        if (!c.watched) {
+            try { doing = c.doing() } catch (_: HtcReRefusal) { }
+            try { space = c.space() } catch (e: HtcReRefusal) { if (!e.busy) space = null }
+        }
+        if (!c.watched || ++skipped >= 6) { skipped = 0; try { battery = c.battery() } catch (_: HtcReRefusal) { } }
         CameraFileCards.register(cameraId, this)
         if (!offered) offer(ExtraCamera(controls(), read = { runCatchingCancellable { doing = ready().doing() }; controls() }) { key, v ->
             when (key) {

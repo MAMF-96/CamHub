@@ -122,6 +122,13 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
                 .onFailure(::fail)
         }
     }
+    /** "Reconnect" on the page of an offline camera. */
+    fun reconnect(deviceId: String) {
+        viewModelScope.launch {
+            if (integrations.value.any { deviceId.startsWith("${it.config.id}:") && it.config.kind == IntegrationKind.HTC_RE }) HtcReLinks.phone?.allowed(ask = true)
+            hub.retry(deviceId)
+        }
+    }
     fun joinCamera(h: NearbyHotspot, password: String? = null) = cameraFinder.join(viewModelScope, h, password)
     fun setCameraAutoConnect(on: Boolean) = c.cameraDiscoveryStore.setAutoConnect(on)
     fun setCameraPageOpen(open: Boolean) { c.cameraPageOpen.value = open }

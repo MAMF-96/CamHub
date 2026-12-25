@@ -203,6 +203,8 @@ class CameraHub(
         mutate { s -> s.copy(integrations = s.integrations.filterNot { it.id == id }, overrides = s.overrides.filterKeys { !it.startsWith("$id:") }) }
     }
 
+    fun retry(deviceId: String) { running.value.values.firstOrNull { deviceId.startsWith("${it.config.id}:") }?.retry() }
+
     suspend fun setIntegrationEnabled(id: String, enabled: Boolean) {
         val c = state.value.integrations.firstOrNull { it.id == id } ?: return
         addIntegration(c.copy(enabled = enabled))

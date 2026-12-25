@@ -361,7 +361,7 @@ class Re:
     lines, one = {}, threading.Lock()
     files = {0x101: ("100MEDIA", "RE_0001.JPG", 0, 0x5A21, 0x6000), 0x102: ("100MEDIA", "RE_0002.MP4", 3, 0x5A22, 0x5000), 0x103: ("100MEDIA", "RE_0003.JPG", 0, 0x5A22, 0x7000)}
     values = {103: 4, 335: 2, 329: 0, 244: 0, 210: 1}
-    doing, mode = 0, 1
+    doing, mode, viewing = 0, 1, False
 RE_VIDEO = bytes(i * 7 & 255 for i in range(5000))
 
 def re_line(n):
@@ -378,7 +378,12 @@ def re_commands(sk):
     while True:
         cmd, size, no, _ = struct.unpack("<IIII", exactly(sk, 16)); body = exactly(sk, size - 16)
         said.append(("%d %s" % (cmd, body.hex())).strip()); ok = lambda b=b"": send(1, cmd, no, b"\0" + b); no_ = lambda code: send(1, cmd, no, bytes([code]))
+        # A real one does not answer to settings and files while it sends the live picture.
+        if Re.viewing and (cmd in Re.values or cmd - 1 in Re.values or cmd in (401, 402, 404, 405, 408)): said.append("stuck"); continue
+        if cmd == 131: Re.viewing = False
+        if cmd == 130: Re.viewing = True
         if cmd == 501:
+            Re.viewing = False
             if body != bytes.fromhex("8793828682808f8f86948883f0f1f2f301000000"): return
             ok(bytes.fromhex("222d35262c25342428362a25f3f2f1f0") + struct.pack("<IIIB", 1, 7600, 100, 7))
         elif cmd == 222: ok() if Re.mode != body[0] else no_(28); Re.mode = body[0]

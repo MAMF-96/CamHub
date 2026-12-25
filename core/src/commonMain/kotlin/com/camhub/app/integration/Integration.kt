@@ -38,6 +38,8 @@ interface Integration {
     suspend fun stop()
     suspend fun send(device: SmartDevice, command: DeviceCommand): Result<Unit>
     suspend fun ping(): Result<Long>
+    /** The user does not want to wait for the next attempt. */
+    fun retry() {}
 }
 
 fun IntegrationConfig.deviceId(local: String) = "$id:$local"
@@ -90,6 +92,11 @@ abstract class PollingIntegration(
 
     /** Re-poll right away (after a command) instead of waiting for the next tick. */
     protected fun pollSoon() { wake.value++ }
+
+    override fun retry() {
+        if (_health.value is IntegrationHealth.Failed) _health.value = IntegrationHealth.Connecting
+        pollSoon()
+    }
 
     override suspend fun stop() { job?.cancelAndJoin(); job = null; _health.value = IntegrationHealth.Stopped }
 

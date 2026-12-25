@@ -100,6 +100,7 @@ import com.camhub.app.media.cameraOfFileName
 import com.camhub.app.media.captureFileName
 import com.camhub.app.media.captureStamp
 import com.camhub.app.model.CameraStreamKind
+import com.camhub.app.model.IntegrationHealth
 import com.camhub.app.model.RoomId
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.presentation.CamHubViewModel
@@ -180,6 +181,8 @@ private fun Page(
     var files by remember(d.id) { mutableStateOf<CameraFiles?>(null) }
     var newest by remember(d.id) { mutableStateOf<MediaItem?>(null) }
     var last by remember(d.id) { mutableStateOf<ImageBitmap?>(null) }
+    val statuses by vm.integrations.collectAsState()
+    val health = statuses.firstOrNull { d.id.startsWith("${it.config.id}:") }?.health
     val scope = rememberCoroutineScope()
     val flash = remember { Animatable(0f) }
     val name = d.displayName(arabic)
@@ -327,6 +330,12 @@ private fun Page(
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
         )
         Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!d.isOnline) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val why = health as? IntegrationHealth.Failed
+                if (why != null) Text(redactCredentials(why.message), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), maxLines = 6, overflow = TextOverflow.Ellipsis)
+                // Those two try again by themselves all the time.
+                if (pv == null && !v720) FilledTonalButton(onClick = { vm.reconnect(d.id) }, enabled = why != null) { Text(if (why != null) t("Reconnect", "إعادة الاتصال") else t("Connecting…", "جارٍ الاتصال…")) }
+            }
             CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.fillMaxWidth())
             if (shown != null) key(shown.key) { OptionPanel(shown, arabic) { open = null } }
         }

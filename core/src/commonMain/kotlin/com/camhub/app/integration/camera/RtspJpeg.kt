@@ -166,11 +166,16 @@ private val udpOnly = MutableStateFlow<Set<String>>(emptySet())
  * Live JPEG pictures from an RTSP camera whose video is motion-JPEG, which the platform players cannot show.
  * Media comes through the RTSP connection; if the camera refuses that or sends nothing, over UDP.
  */
-fun rtspJpegFrames(url: String): Flow<ByteArray> = channelFlow {
+fun rtspJpegFrames(url: String, udpFirst: Boolean = false): Flow<ByteArray> = channelFlow {
     var shown = false
     var askedSound = false
     val emit: suspend (ByteArray) -> Unit = { shown = true; RtspJpegActivity.mark(url); send(it) }
     try {
+        if (udpFirst) try {
+            play(url, udp = true, { askedSound = true }, emit)
+        } catch (_: NoPictureException) {
+            // TCP, then.
+        }
         if (url !in udpOnly.value) try {
             play(url, udp = false, { askedSound = true }, emit)
         } catch (_: NoPictureException) {
@@ -276,7 +281,7 @@ private suspend fun playing(rtsp: RtspSession, base: String, lastPicture: () -> 
 private suspend fun udpPair(selector: SelectorManager): Pair<BoundDatagramSocket, BoundDatagramSocket> {
     repeat(20) {
         val port = Random.nextInt(10_000, 30_000) * 2
-        val rtp = runCatchingCancellable { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", port)) }.getOrNull() ?: return@repeat
+        val rtp = runCatchingCancellable { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", port)) { receiveBufferSize = 1 shl 20 } }.getOrNull() ?: return@repeat
         runCatchingCancellable { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", port + 1)) }.onSuccess { return rtp to it }
         rtp.close()
     }
