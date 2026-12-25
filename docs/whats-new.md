@@ -4,6 +4,7 @@
 
 - Fixed: the recordings of a Hikvision or Dahua recorder ended with an error (“?”) instead of a list.
 - Photo and video buttons now work for cameras of a recorder and all others shown over RTSP, also while you watch a recording. So you can save a piece of a recording to the phone. These videos have no sound.
+- Fixed a crash that could happen when you left a page while a camera was still answering.
 - The app still finds new versions when GitHub is busy.
 - When something goes wrong, the message says more than “?”.
 

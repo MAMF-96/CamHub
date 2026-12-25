@@ -1,5 +1,14 @@
 package com.camhub.app.platform
 
+import android.os.Looper
+import io.ktor.client.engine.okhttp.OkHttpConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
+import okhttp3.Interceptor
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.ForwardingSource
+import okio.buffer
 import io.ktor.client.engine.HttpClientEngineFactory
 import io.ktor.client.engine.okhttp.OkHttp
 import android.net.ConnectivityManager
@@ -12,7 +21,22 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
-actual fun httpEngineFactory(): HttpClientEngineFactory<*> = OkHttp
+actual fun httpEngineFactory(): HttpClientEngineFactory<*> = object : HttpClientEngineFactory<OkHttpConfig> {
+    override fun create(block: OkHttpConfig.() -> Unit) = OkHttp.create { addInterceptor(::closedElsewhere); block() }
+}
+
+/**
+ * Leaving a page gives up its requests on the thread that draws. Closing an answer reads what is left of it, which
+ * Android forbids there: the app would crash.
+ */
+private fun closedElsewhere(chain: Interceptor.Chain): Response {
+    val r = chain.proceed(chain.request())
+    val body = r.body?.takeIf { r.code != 101 } ?: return r
+    val source = object : ForwardingSource(body.source()) {
+        override fun close() = if (Looper.myLooper() == Looper.getMainLooper()) Dispatchers.IO.asExecutor().execute { runCatching { super.close() } } else super.close()
+    }
+    return r.newBuilder().body(source.buffer().asResponseBody(body.contentType(), body.contentLength())).build()
+}
 
 actual fun currentTimeMillis(): Long = System.currentTimeMillis()
 
