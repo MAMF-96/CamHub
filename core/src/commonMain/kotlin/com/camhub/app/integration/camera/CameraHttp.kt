@@ -142,6 +142,7 @@ fun mjpegFrames(http: HttpClient, url: String, credentialHost: String? = null): 
     "dvrip" -> dvripFrames(url)
     "reolink" -> reolinkFrames(url)
     "gopro" -> goProFrames(http, url)
+    "htc_re" -> htcReFrames(url)
     "scope" -> scopeFrames(url)
     "esee" -> eseeFrames(url)
     "doorbird" -> doorBirdFrames(http, url, credentialHost)

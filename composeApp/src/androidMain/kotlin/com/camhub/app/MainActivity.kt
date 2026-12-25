@@ -17,8 +17,8 @@ import kotlinx.coroutines.CompletableDeferred
 
 class MainActivity : ComponentActivity() {
     private val micPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
-    private var locationAnswer: CompletableDeferred<Unit>? = null
-    private val locationPermission = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { locationAnswer?.complete(Unit) }
+    private var permissionAnswer: CompletableDeferred<Unit>? = null
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { permissionAnswer?.complete(Unit) }
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -28,9 +28,10 @@ class MainActivity : ComponentActivity() {
         app.notificationPermissionRequester = {
             if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
-        app.locationPermissionRequester = {
-            val answer = CompletableDeferred<Unit>().also { locationAnswer = it }
-            locationPermission.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        app.permissionRequester = { wanted ->
+            permissionAnswer?.complete(Unit)
+            val answer = CompletableDeferred<Unit>().also { permissionAnswer = it }
+            permissions.launch(wanted)
             answer.await()
         }
         applyBars(app.container.preferences.isDarkTheme.value)
@@ -52,8 +53,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         (application as CamHubApplication).micPermissionRequester = null
         (application as CamHubApplication).notificationPermissionRequester = null
-        (application as CamHubApplication).locationPermissionRequester = null
-        locationAnswer?.complete(Unit)
+        (application as CamHubApplication).permissionRequester = null
+        permissionAnswer?.complete(Unit)
         super.onDestroy()
     }
 }

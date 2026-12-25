@@ -22,7 +22,11 @@ object LanNetworkBinder {
     /** A camera hotspot joined from inside the app goes before the phone's own Wi-Fi, which may stay connected beside it. */
     @Synchronized fun useHotspot(n: Network?) { hotspot?.let { wifis -= it }; hotspot = n; bind() }
 
-    private fun bind() { cm?.bindProcessToNetwork(hotspot ?: wifis.lastOrNull()) }
+    /** Android keeps bound sockets off a Wi-Fi Direct group of the phone: the home Wi-Fi is not bound while a camera is on one. */
+    @Synchronized fun useDirect(on: Boolean) { direct = on; bind() }
+    private var direct = false
+
+    private fun bind() { cm?.bindProcessToNetwork(hotspot ?: if (direct) null else wifis.lastOrNull()) }
 
     fun start(context: Context) {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return

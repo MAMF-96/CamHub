@@ -317,6 +317,12 @@ class DeviceSmokeTest {
         colourful()
         record("gopro_recorded")
         back()
+        // Over the network: an emulator has no Bluetooth to find one with.
+        addCamera(IntegrationKind.HTC_RE.label, "Tube", 2 to "9100")
+        openLast("Tube")
+        desc("Camera battery 79%")
+        photo("htc_re")
+        back()
         addCamera(IntegrationKind.ESEE.label, "Yard", 2 to "8097")
         openLast("Yard")
         photo("esee")

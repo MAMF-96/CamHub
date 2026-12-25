@@ -159,6 +159,39 @@ class RawCamerasLiveTest {
         assertTrue("start" !in told("eteq"), "only asked whether it is there")
     }
 
+    @Test fun htcRe() = live {
+        val before = told("htcre").size
+        val d = camera(IntegrationKind.HTC_RE, 9100, password = "sesame123")
+        assertEquals(79, d.batteryPercent)
+        assertTrue(d.model!!.endsWith("5.0 GB free"), d.model)
+        val x = extras(d)
+        // Wide angle: this one says no.
+        assertEquals(listOf("photo", "record", "timelapse", "VIDEO", "PHOTO", "FLIP", "BEEP"), x.controls.value.map { it.key })
+        x.set("photo"); x.set("record", 1)
+        assertTrue((x.controls.value.first { it.key == "record" } as ExtraControl.Toggle).on)
+        x.set("record", 0); x.set("VIDEO", 0)
+        assertEquals(0, (x.controls.value.first { it.key == "VIDEO" } as ExtraControl.Choice).selected)
+        moving(d)
+        withTimeout(5_000) { while ("131" !in told("htcre")) delay(100) }
+        assertEquals(listOf("311 00", "106 00", "107", "104 00", "261 00", "234 6009", "233 02", "235 02", "130", "131"),
+            told("htcre").drop(before).filter { it.substringBefore(' ') in setOf("311", "106", "107", "104", "261", "234", "233", "235", "130", "131") })
+        val card = assertNotNull(CameraFileCards.get(d.id))
+        val files = card.listFiles()
+        assertEquals(listOf("RE_0003.JPG", "RE_0002.MP4", "RE_0001.JPG"), files.map { it.name })
+        assertTrue(com.camhub.app.integration.camera.isJpeg(assertNotNull(card.thumbnail(files[0]))))
+        for ((f, size) in listOf(files[1] to 5000, files[0] to 300)) {
+            val done = withTimeout(10_000) { card.download(f).toList().last() } as PvTransfer.Done
+            assertEquals(size, done.readBytes().size)
+            if (size == 5000) assertTrue(done.readBytes().withIndex().all { (i, b) -> b == (i * 7).toByte() })
+            done.temp.delete()
+        }
+        // Somebody scrolls away: the line stays up.
+        repeat(5) { withTimeoutOrNull(it.toLong()) { card.thumbnail(files[0]) } }
+        card.deleteFile(files[2])
+        assertEquals(2, card.listFiles().size)
+        assertEquals(1, told("htcre").drop(before).count { it.startsWith("501") })
+    }
+
     @Test fun actionCamera() = live {
         val before = told("ambarella").size // the search was here
         val d = camera(IntegrationKind.AMBARELLA, 7878)

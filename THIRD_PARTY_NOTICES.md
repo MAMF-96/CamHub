@@ -15,6 +15,8 @@ The Kotlin code of the camera protocols was written for this app, with these pro
 | Scopes, NE3 | [NE3-Scope](https://github.com/haxko/NE3-Scope) | WTFPL 2 |
 | Scopes, Soulear | [EndoscopeViewerWIN](https://github.com/revjmoney/EndoscopeViewerWIN), Copyright (c) 2026 revjmoney | MIT |
 
+For the HTC RE only facts about its protocol were looked up: in the notes of [Unofficial-HTC-RE-Client](https://github.com/popuchoco/Unofficial-HTC-RE-Client) and in what HTC's own app sends. No code of either is in here.
+
 Fonts and icons: see `composeApp/src/commonMain/composeResources/files/licenses/`.
 
 ## MIT License

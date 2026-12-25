@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.camhub.app.di.AppContainer
 import com.camhub.app.discovery.FoundCamera
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.pv.PvCameras
 import com.camhub.app.model.IntegrationKind
 import com.camhub.app.model.DeviceCommand
@@ -107,6 +108,20 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     fun connectCamera() = cameraFinder.start(viewModelScope)
     /** For an added camera that lives on its own hotspot; the Cameras tab shows how it goes. */
     fun reachCamera(id: String) { selectTab(AppTab.CAMERAS); cameraFinder.reach(viewModelScope, id) }
+    /** Asks for Bluetooth, looks for an HTC RE and adds it, or tries the added one again. */
+    fun connectHtcRe() {
+        selectTab(AppTab.CAMERAS)
+        cameraFinder.close()
+        viewModelScope.launch {
+            val phone = HtcReLinks.phone
+            if (phone?.allowed(ask = true) != true) return@launch notify(if (isArabic) "يحتاج إذن الأجهزة القريبة (البلوتوث)" else "Needs the permission for nearby devices (Bluetooth)", isError = true)
+            notify(if (isArabic) "جارٍ البحث عن HTC RE. أبقها قريبة وشغّالة، قد يستغرق الاتصال دقيقة." else "Looking for the HTC RE. Keep it on and close; connecting can take a minute.")
+            val added = hub.configs.any { it.kind == IntegrationKind.HTC_RE && it.host == HtcReLinks.HOST }
+            runCatchingCancellable { added || phone.near() }
+                .onSuccess { if (it) hub.addHtcRe() else notify(if (isArabic) "لا توجد HTC RE قريبة" else "No HTC RE near", isError = true) }
+                .onFailure(::fail)
+        }
+    }
     fun joinCamera(h: NearbyHotspot, password: String? = null) = cameraFinder.join(viewModelScope, h, password)
     fun setCameraAutoConnect(on: Boolean) = c.cameraDiscoveryStore.setAutoConnect(on)
     fun setCameraPageOpen(open: Boolean) { c.cameraPageOpen.value = open }

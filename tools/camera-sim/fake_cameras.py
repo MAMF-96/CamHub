@@ -738,7 +738,7 @@ def ziot_server(port, udp_only):
             sk = new
             threading.Thread(target=ziot_client, args=(sk, udp_only), daemon=True).start()
     except OSError as e: print("ziot sim on", port, "disabled:", e, flush=True)
-for port, udp_only in ((7070, False), (7071, True)): threading.Thread(target=ziot_server, args=(port, udp_only), daemon=True).start()
+for port, udp_only in ((7070, False), (7071, True), (7072, False)): threading.Thread(target=ziot_server, args=(port, udp_only), daemon=True).start()
 
 for port, handler in ((8090, Esp32Web), (8091, Esp32Stream), (8092, IpWebcam), (1984, Go2Rtc)):
     try:

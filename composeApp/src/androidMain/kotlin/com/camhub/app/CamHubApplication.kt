@@ -2,7 +2,9 @@ package com.camhub.app
 
 import android.app.Application
 import com.camhub.app.di.AppContainer
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.platform.AndroidHaptics
+import com.camhub.app.platform.HtcReRadio
 import com.camhub.app.platform.LanNetworkBinder
 
 class CamHubApplication : Application() {
@@ -12,8 +14,8 @@ class CamHubApplication : Application() {
     /** Same for POST_NOTIFICATIONS (Android 13+), used by the camera-discovery notifier. */
     var notificationPermissionRequester: (() -> Unit)? = null
 
-    /** Asks for the location permission (needed to see Wi-Fi names) and returns once the user answered. */
-    var locationPermissionRequester: (suspend () -> Unit)? = null
+    /** Asks for these permissions and returns once the user answered. */
+    var permissionRequester: (suspend (Array<String>) -> Unit)? = null
 
     val container: AppContainer by lazy { AppContainer(AndroidHaptics(this)) }
 
@@ -21,5 +23,6 @@ class CamHubApplication : Application() {
         super.onCreate()
         com.camhub.app.media.AndroidAppContext.context = applicationContext
         LanNetworkBinder.start(this)
+        HtcReLinks.phone = HtcReRadio(this)
     }
 }

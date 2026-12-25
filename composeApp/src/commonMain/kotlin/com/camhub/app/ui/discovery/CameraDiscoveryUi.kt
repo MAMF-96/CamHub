@@ -120,6 +120,7 @@ fun ConnectCard(vm: CamHubViewModel, arabic: Boolean) {
                     )
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PillButton(t("Try again", "حاول من جديد"), onClick = vm::connectCamera, icon = Lucide.Radar)
+                        PillButton(t("HTC RE camera", "كاميرا HTC RE"), onClick = vm::connectHtcRe, style = PillStyle.Outline)
                         PillButton(t("Phone Wi-Fi settings", "إعدادات Wi-Fi"), onClick = { CameraHotspot.openWifiSettings() }, style = PillStyle.Outline)
                         TextButton(onClick = vm.cameraFinder::close) { Text(t("Close", "إغلاق")) }
                     }

@@ -16,6 +16,7 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | XMEye / iCSee (Xiongmai) cameras | home Wi-Fi, port 34567 |
 | Reolink, mains powered | home Wi-Fi, port 9000 |
 | GoPro HERO5, HERO7, HERO9 and others | the GoPro's own Wi-Fi |
+| HTC RE (first generation) | Bluetooth, then a Wi-Fi the phone opens for it |
 | Wi-Fi ear scopes, borescopes, microscopes | the scope's own hotspot |
 | SJCAM SJ8 Pro, Xiaomi Yi action cameras | the camera's own Wi-Fi |
 | Sony Alpha, RX, HX, QX, Action Cam | the camera's own Wi-Fi (Smart Remote) |

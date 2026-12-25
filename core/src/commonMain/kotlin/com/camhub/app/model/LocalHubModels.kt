@@ -20,6 +20,8 @@ enum class IntegrationKind(val label: String, val labelAr: String, val defaultPo
     DVRIP("XMEye / iCSee camera", "كاميرا XMEye / iCSee", 34567, "Xiongmai cameras of the XMEye and iCSee apps (DVRIP)"),
     /** GoPro HERO4 and later on their own Wi-Fi. */
     GOPRO("GoPro", "كاميرا GoPro", 80, "GoPro HERO5, HERO7, HERO9 and others over their own Wi-Fi", "10.5.5.9"),
+    /** Woken over Bluetooth, then on a Wi-Fi the phone opens for it. */
+    HTC_RE("HTC RE", "كاميرا HTC RE", 9000, "HTC RE over Bluetooth and Wi-Fi Direct (experimental)", "bluetooth"),
     /** Reolink's own protocol, for cameras with RTSP and ONVIF switched off. */
     REOLINK("Reolink camera", "كاميرا Reolink", 9000, "Reolink cameras that are always powered (not the battery ones)"),
     /** Ear scopes, borescopes, microscopes; the port tells the protocol, see `ScopeKind`. */

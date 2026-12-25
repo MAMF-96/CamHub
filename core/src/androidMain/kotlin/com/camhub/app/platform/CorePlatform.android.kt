@@ -6,6 +6,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.media.AndroidAppContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -53,7 +54,7 @@ actual fun wifiIpv4s(): List<String> = runCatching {
     java.net.NetworkInterface.getNetworkInterfaces().toList()
         .filter { n -> n.isUp && WIFI_INTERFACES.any { n.name.startsWith(it) } }
         .flatMap { it.interfaceAddresses }
-        .flatMap { a -> (a.address as? java.net.Inet4Address)?.hostAddress?.let { neighbours(it, a.networkPrefixLength.toInt()) }.orEmpty() }
+        .flatMap { a -> (a.address as? java.net.Inet4Address)?.hostAddress?.takeUnless { ip -> HtcReLinks.network?.let { ip.startsWith(it) } == true }?.let { neighbours(it, a.networkPrefixLength.toInt()) }.orEmpty() }
 }.getOrDefault(emptyList())
 
 /** [ip], and one address in each other /24 of its network: mesh routers (Deco…) often hand out a /22. Larger ones would take too long. */

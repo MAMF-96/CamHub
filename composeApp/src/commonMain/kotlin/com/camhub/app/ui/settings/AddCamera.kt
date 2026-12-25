@@ -81,6 +81,7 @@ private fun IntegrationKind.blurb(arabic: Boolean) = if (!arabic) blurb else whe
     IntegrationKind.GOPRO -> "GoPro HERO5 وHERO7 وHERO9 وغيرها عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.REOLINK -> "كاميرات Reolink الموصولة بالكهرباء دائماً (ليس طرازات البطارية)"
     IntegrationKind.SCOPE -> "مناظير الأذن وكاميرات الفحص والمجاهر عبر نقطة الاتصال الخاصة بها (تجريبي)"
+    IntegrationKind.HTC_RE -> "كاميرا HTC RE عبر البلوتوث وWi-Fi Direct (تجريبي)"
     IntegrationKind.AMBARELLA -> "كاميرات SJCAM SJ8 Pro وXiaomi Yi الرياضية وأمثالها عبر شبكة Wi-Fi الخاصة بها (تجريبي)"
     IntegrationKind.SONY -> "كاميرات Sony Alpha وRX وHX وQX وAction Cam عبر شبكة Wi-Fi الخاصة بها"
     IntegrationKind.ESEE -> "كاميرات ومسجلات تطبيقي EseeCloud وIP Pro"
@@ -166,7 +167,8 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
                 Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
                 val failed = st.health as? IntegrationHealth.Failed
-                if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
+                if (failed != null && !failed.wrongLogin && st.config.kind == IntegrationKind.HTC_RE) PillButton(if (arabic) "اتصال" else "Connect", onClick = vm::connectHtcRe, icon = Lucide.Radar, style = PillStyle.Outline)
+                else if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })
                 // Lives on its own hotspot: go there.
                 else if (failed != null && st.config.kind.defaultHost.isNotEmpty() && (st.config.host == st.config.kind.defaultHost || st.config.kind == IntegrationKind.SCOPE)) PillButton(if (arabic) "اتصال" else "Connect", onClick = { vm.reachCamera(st.config.id) }, icon = Lucide.Radar, style = PillStyle.Outline)
             }
@@ -188,7 +190,7 @@ internal fun isValidHost(host: String): Boolean {
     else Regex("[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+)*\\.?").matches(host)
 }
 
-private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK, IntegrationKind.ESEE, IntegrationKind.DOORBIRD)
+private val LOGIN_KINDS = setOf(IntegrationKind.CAMERA, IntegrationKind.GO2RTC, IntegrationKind.PPPP, IntegrationKind.DVRIP, IntegrationKind.REOLINK, IntegrationKind.ESEE, IntegrationKind.DOORBIRD, IntegrationKind.HTC_RE)
 
 @Composable
 private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSave: (IntegrationConfig) -> Unit, onDismiss: () -> Unit) {
@@ -230,6 +232,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Enter the camera's IP. Port 34567. The username is usually admin, the password the camera's own from XMEye or iCSee."
                             IntegrationKind.GOPRO -> if (arabic) "شغّل الاتصال اللاسلكي في GoPro واربط Wi-Fi لهذا الجهاز بها. الاسم وكلمة المرور على شاشتها (التفضيلات ← الاتصالات)."
                                 else "Switch on wireless in the GoPro and join this device's Wi-Fi to it. Name and password are on its screen (Preferences › Connections)."
+                            IntegrationKind.HTC_RE -> if (arabic) "أبقِ العنوان bluetooth: يوقظ التطبيق الكاميرا عبر البلوتوث ويصلها بشبكة Wi-Fi Direct من الهاتف. كلمة المرور هي التي اخترتها في تطبيق RE؛ اتركها فارغة للكاميرا الجديدة أو اختر لها كلمة من 8 إلى 15 حرفاً. أغلق تطبيق RE."
+                                else "Leave the address at bluetooth: the app wakes the camera over Bluetooth and puts it on a Wi-Fi Direct group of the phone. The password is the one you chose in the RE app; leave it empty for a new or reset camera, or choose one of 8 to 15 characters. Close the RE app."
                             IntegrationKind.REOLINK -> if (arabic) "أدخل عنوان IP للكاميرا وكلمة مرور admin من تطبيق Reolink. المنفذ 9000."
                                 else "Enter the camera's IP and the admin password from the Reolink app. Port 9000."
                             IntegrationKind.SCOPE -> if (arabic) "اربط Wi-Fi لهذا الجهاز بنقطة اتصال المنظار، ثم اختر نوعه. لكل نوع عنوان ومنفذ خاصان به."

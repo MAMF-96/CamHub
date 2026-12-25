@@ -1,5 +1,10 @@
 package com.camhub.app.di
 
+import kotlinx.coroutines.coroutineScope
+import com.camhub.app.model.IntegrationConfig
+import com.camhub.app.model.IntegrationKind
+import com.camhub.app.integration.camera.runCatchingCancellable
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.discovery.FoundCamera
 import com.camhub.app.model.IntegrationHealth
 import com.camhub.app.presentation.CameraFinder
@@ -72,13 +77,23 @@ class AppContainer(
 
     private suspend fun connect(found: List<FoundCamera>) = hub.addFound(found).forEach { connected.tryEmit(it.name) }
 
+    /** Only where the user allowed Bluetooth already; the button in the search's result asks for it. */
+    private suspend fun addHtcRe() {
+        val phone = HtcReLinks.phone ?: return
+        if (hub.configs.any { it.kind == IntegrationKind.HTC_RE } || !phone.allowed(ask = false) || !phone.near()) return
+        if (hub.addHtcRe()) connected.tryEmit(IntegrationKind.HTC_RE.label)
+    }
+
     /** Looks at once and adds what is there. */
     private suspend fun lookForCameras(removedToo: Boolean): CameraFinder.Outcome {
         // Before a running scan ends: what that one adds was found too.
         val before = hub.configs.mapTo(mutableSetOf()) { it.id }
         if (removedToo) cameraDiscoveryStore.resetDismissed()
         cameraScanner.scanning.first { !it }
-        connect(cameraScanner.scanNow())
+        coroutineScope {
+            if (removedToo) launch { runCatchingCancellable { addHtcRe() } }
+            connect(cameraScanner.scanNow())
+        }
         val here = hub.integrations.value.filter { it.config.host in cameraScanner.seenHosts }
         // Failed ones ask again only after a while.
         here.filter { it.config.enabled && it.health is IntegrationHealth.Failed }.forEach { hub.addIntegration(it.config) }

@@ -74,8 +74,8 @@ actual object CameraHotspot {
         val app = AndroidAppContext.context
         if (!supported) return HotspotSearch.Unsupported
         if (!mayLook) {
-            val asking = (app as? CamHubApplication)?.locationPermissionRequester?.takeIf { ask } ?: return HotspotSearch.NoPermission
-            asking()
+            val asking = (app as? CamHubApplication)?.permissionRequester?.takeIf { ask } ?: return HotspotSearch.NoPermission
+            asking(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
             if (!mayLook) return HotspotSearch.NoPermission
         }
         val wifi = app.getSystemService(WifiManager::class.java) ?: return HotspotSearch.Unsupported

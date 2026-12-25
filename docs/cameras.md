@@ -14,6 +14,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 | Jieli camera (`JIELI`) | Toy drones, scopes and mini cameras with a Jieli chip, hotspot mode | 3333 (host 192.168.80.1) |
 | XMEye camera (`DVRIP`) | Xiongmai cameras and recorders (XMEye, iCSee) | 34567 |
 | GoPro (`GOPRO`) | HERO5, HERO7, HERO9 and others on their own Wi-Fi | 80 (host 10.5.5.9) |
+| HTC RE (`HTC_RE`) | The first HTC RE (2014), over Bluetooth and Wi-Fi Direct, see below | 9000 (host `bluetooth`) |
 | Reolink (`REOLINK`) | Mains-powered Reolink cameras | 9000 |
 | Ear scope / borescope (`SCOPE`) | Wi-Fi ear scopes, borescopes and microscopes on their own hotspot; the port tells the type, see below | 8032 |
 | Action camera (`AMBARELLA`) | SJCAM SJ8 Pro, Xiaomi Yi and others with an Ambarella chip, on their own Wi-Fi | 7878 (host 192.168.42.1) |
@@ -56,6 +57,16 @@ None of these was ever tried on a real camera, only against `tools/camera-sim/ra
 | GoPro | Preview, battery, record, photo, mode, files on the card | Sound; switching it on over Bluetooth: turn on its wireless by hand. HERO7 White and Silver may have no preview. A HERO5 may ask to be paired once in GoPro's app |
 
 XMEye and Reolink lock the account after several wrong passwords, so after a refusal the app tries again only every 10 minutes, or at once with a new password.
+
+## HTC RE
+
+Switch the camera on, keep it close, tap **Add camera** and then **HTC RE camera**. The app asks for the permission for nearby devices (up to Android 12: location), wakes the camera over Bluetooth, opens a 2.4 GHz Wi-Fi Direct group on the phone and has the camera join it. This takes up to a minute. Close HTC's app first.
+
+- Password: the one chosen in HTC's app. The app first tries the factory's (`00000000`) and asks if the camera wants another. For a new or reset camera, a password of 8 to 15 characters entered under Settings becomes the camera's own.
+- Works in the simulator (`tools/camera-sim/more_cameras.py`, base port 9100): live picture, battery, free space, photo, recording, time-lapse, video and photo size, wide angle, upside down, camera sounds, files with preview, download and delete.
+- Bluetooth and Wi-Fi Direct cannot be simulated and **were never tried on a real camera**.
+- Not included: sound with the live picture, slow motion, firmware updates, the second-generation RE.
+- While the RE is connected the app's connections are not tied to Wi-Fi: cameras on a Wi-Fi without internet may drop out meanwhile. Joining another camera's hotspot ends the talk with the RE.
 
 ## Scopes, action cameras, Sony, EseeCloud, DoorBird
 

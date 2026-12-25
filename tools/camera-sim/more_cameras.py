@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from raw_cameras import STATE, UNITS, exactly, is_key, serve_tcp
 
 USER, PASSWORD = "admin", "cam123"
-for k in ("eteq", "ne3", "scope", "ambarella", "doorbird", "esee", "sony", "hikvision"): STATE[k] = []
+for k in ("eteq", "ne3", "scope", "ambarella", "doorbird", "esee", "sony", "hikvision", "htcre"): STATE[k] = []
 
 def udp(name, port, run, host="127.0.0.1"):
     sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -355,12 +355,60 @@ def hikvision(jpeg):
             self.reply(b"", status=403)
     return Hikvision
 
+# ---------------------------------------------------------------- HTC RE: five connections (commands, answers, events, files, thumbnails); its picture is the Z-IoT one on 7072
+RE_PORT = 9100
+class Re:
+    lines, one = {}, threading.Lock()
+    files = {0x101: ("100MEDIA", "RE_0001.JPG", 0, 0x5A21, 0x6000), 0x102: ("100MEDIA", "RE_0002.MP4", 3, 0x5A22, 0x5000), 0x103: ("100MEDIA", "RE_0003.JPG", 0, 0x5A22, 0x7000)}
+    values = {103: 4, 335: 2, 329: 0, 244: 0, 210: 1}
+    doing, mode = 0, 1
+RE_VIDEO = bytes(i * 7 & 255 for i in range(5000))
+
+def re_line(n):
+    return lambda sk: (Re.lines.__setitem__(n, sk), re_commands(sk) if n == 0 else sk.recv(1))
+
+def re_commands(sk):
+    said = STATE["htcre"]
+    def send(line, cmd, no, body, flags=0): Re.lines[line].sendall(struct.pack("<IIII", cmd, 16 + len(body), no, flags) + body)
+    def pieces(line, cmd, no, data):
+        data = b"\0" + data
+        for at in range(0, len(data), 2000):
+            part = data[at:at + 2000]
+            send(line, cmd, no, struct.pack("<II", at, len(part)) + part, 0x02000000 if at + 2000 < len(data) else 0x01000000)
+    while True:
+        cmd, size, no, _ = struct.unpack("<IIII", exactly(sk, 16)); body = exactly(sk, size - 16)
+        said.append(("%d %s" % (cmd, body.hex())).strip()); ok = lambda b=b"": send(1, cmd, no, b"\0" + b); no_ = lambda code: send(1, cmd, no, bytes([code]))
+        if cmd == 501:
+            if body != bytes.fromhex("8793828682808f8f86948883f0f1f2f301000000"): return
+            ok(bytes.fromhex("222d35262c25342428362a25f3f2f1f0") + struct.pack("<IIIB", 1, 7600, 100, 7))
+        elif cmd == 222: ok() if Re.mode != body[0] else no_(28); Re.mode = body[0]
+        elif cmd == 231: ok(b"\xff\x4e" if Re.doing else b"\x4f")
+        elif cmd == 201: ok(bytes([Re.doing]) + struct.pack("<I", 0))
+        elif cmd in Re.values: no_(7) if cmd == 329 else ok(bytes([Re.values[cmd]]))
+        elif cmd - 1 in Re.values: Re.values[cmd - 1] = body[0]; ok()
+        elif cmd in (106, 327): Re.doing = 2 if cmd == 106 else 1; ok()
+        elif cmd in (107, 328): Re.doing = 0; ok()
+        elif cmd == 213: ok(struct.pack("<BIBIQQ", 0, 900, 3, 60, 5 << 30, 8 << 30))
+        elif cmd in (311, 261, 234, 233, 235, 131): ok()
+        elif cmd == 130:
+            ok(b"rtsp://192.168.49.77:7072/webcam\0"); Re.lines[2].sendall(struct.pack("<III", 0x4012, 12, 1))
+        elif cmd == 401: ok(b"".join(struct.pack("<IHHB", h, t, d, k) for h, (_, _, k, d, t) in Re.files.items()))
+        elif cmd == 404:
+            h = struct.unpack("<I", body)[0]; f = Re.files[h]
+            ok(struct.pack("<I9s13sB20sII17x", h, f[0].encode(), f[1].encode(), f[2], b"", len(RE_VIDEO) if f[2] else 300, 3))
+        elif cmd == 408: Re.files.pop(struct.unpack("<I", body[:4])[0]); ok()
+        elif cmd == 405: pieces(3, cmd, no, RE_VIDEO) if Re.files[struct.unpack("<I", body[:4])[0]][2] else send(3, cmd, no, b"\0" + bytes(300))
+        elif cmd == 402: pieces(4, cmd, no, Re.jpeg(3))
+        else: no_(7)
+
 class Router(Quiet):
     """No camera: sends the same picture for every address, as some routers and TVs do. Placeholder: the same with a real JPEG."""
     def do_GET(self): self.reply(base64.b64decode("R0lGODlhAQABAAAAACw="), "image/gif")
     def do_POST(self): self.reply(b"<html></html>", "text/html")
 
 def start(jpeg):
+    Re.jpeg = staticmethod(jpeg)
+    for n in range(5): serve_tcp("htc re %d" % n, RE_PORT + n, re_line(n))
     threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", 8094), Router).serve_forever, daemon=True).start()
     class Placeholder(Quiet):
         def do_GET(self): self.reply(jpeg(0), "image/jpeg")

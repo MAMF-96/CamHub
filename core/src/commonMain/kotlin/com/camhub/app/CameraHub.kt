@@ -16,6 +16,8 @@ import com.camhub.app.integration.camera.SonyIntegration
 import com.camhub.app.integration.camera.DvripIntegration
 import com.camhub.app.integration.camera.Go2RtcIntegration
 import com.camhub.app.integration.camera.GoProIntegration
+import com.camhub.app.integration.camera.HtcReIntegration
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.JieliIntegration
 import com.camhub.app.integration.camera.PpppIntegration
 import com.camhub.app.integration.camera.ReolinkIntegration
@@ -126,6 +128,7 @@ class CameraHub(
         IntegrationKind.JIELI -> JieliIntegration(c, logger)
         IntegrationKind.DVRIP -> DvripIntegration(c, logger)
         IntegrationKind.GOPRO -> GoProIntegration(c, logger, http)
+        IntegrationKind.HTC_RE -> HtcReIntegration(c, logger)
         IntegrationKind.REOLINK -> ReolinkIntegration(c, logger)
         IntegrationKind.SCOPE -> ScopeIntegration(c, logger)
         IntegrationKind.AMBARELLA -> AmbarellaIntegration(c, logger)
@@ -169,6 +172,13 @@ class CameraHub(
             val kind = cam.kind.integration
             addIntegration(IntegrationConfig("", kind, cam.label, t.host, port = t.port ?: if (cam.port == 80) 80 else kind.defaultPort, onvifPath = t.path ?: DEFAULT_ONVIF_PATH))
         }
+    }
+
+    /** The HTC RE is found from two places, and there is one. False = it was there already. */
+    suspend fun addHtcRe(): Boolean = adding.withLock {
+        val there = configs.firstOrNull { it.kind == IntegrationKind.HTC_RE && it.host == HtcReLinks.HOST }
+        addIntegration(there?.copy(enabled = true) ?: IntegrationConfig("", IntegrationKind.HTC_RE, IntegrationKind.HTC_RE.label, HtcReLinks.HOST))
+        there == null
     }
 
     /** Cameras known by their ID that the router gave another address. */
