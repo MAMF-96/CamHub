@@ -479,31 +479,38 @@ private class DirectGroup(private val manager: WifiP2pManager, private val chann
                     override fun onFailure(reason: Int) { if (k.isActive) k.resume(reason) }
                 })
             }
+            // On another channel than the home Wi-Fi the phone's radio jumps to and fro, and the picture halts each time. The camera only knows 2.4 GHz.
+            @Suppress("DEPRECATION")
+            val home = if (Build.VERSION.SDK_INT < 29) null else app.getSystemService(WifiManager::class.java)?.connectionInfo?.frequency?.takeIf { it in 2_412..2_462 }
             var made = false
             try {
                 // One left over from last time is as good. A group of somebody else, this phone a guest in it, stays as it is.
                 if (gone != null) withTimeoutOrNull(6_000) { while (info()?.networkName == gone) delay(500) }
                 info()?.let { old ->
                     if (!old.isGroupOwner) failed("Wi-Fi Direct is in use by another app")
-                    if (old.ready && old.fits) return DirectGroup(manager, channel, old)
+                    if (old.ready && old.fits && (home == null || Build.VERSION.SDK_INT < 29 || old.frequency == home)) return DirectGroup(manager, channel, old)
                     act { manager.removeGroup(channel, it) }
                     delay(1_000)
                 }
                 made = true
-                val refused = act { l ->
-                    if (Build.VERSION.SDK_INT >= 29) manager.createGroup(
-                        channel,
-                        WifiP2pConfig.Builder().setNetworkName("DIRECT-${random(2)}-CamHub").setPassphrase(random(16)).setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ).build(),
-                        l,
-                    ) else manager.createGroup(channel, l)
-                }
-                if (refused != null) { made = false; failed("The phone could not open a Wi-Fi for the camera ($refused)") }
-                repeat(12) {
-                    delay(750)
-                    info()?.takeIf { it.ready }?.let { g ->
-                        if (!g.fits) failed("The phone's Wi-Fi Direct is on 5 GHz; the camera needs 2.4 GHz")
-                        return DirectGroup(manager, channel, g)
+                for (mhz in listOf(home, null).distinct()) {
+                    val refused = act { l ->
+                        if (Build.VERSION.SDK_INT >= 29) manager.createGroup(
+                            channel,
+                            WifiP2pConfig.Builder().setNetworkName("DIRECT-${random(2)}-CamHub").setPassphrase(random(16))
+                                .apply { if (mhz != null) setGroupOperatingFrequency(mhz) else setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_2GHZ) }.build(),
+                            l,
+                        ) else manager.createGroup(channel, l)
                     }
+                    if (refused != null) { if (mhz != null) continue; failed("The phone could not open a Wi-Fi for the camera ($refused)") }
+                    repeat(12) {
+                        delay(750)
+                        info()?.takeIf { it.ready }?.let { g ->
+                            if (!g.fits) failed("The phone's Wi-Fi Direct is on 5 GHz; the camera needs 2.4 GHz")
+                            return DirectGroup(manager, channel, g)
+                        }
+                    }
+                    if (mhz != null) { act { manager.removeGroup(channel, it) }; delay(1_000) }
                 }
                 failed("The phone could not open a Wi-Fi for the camera")
             } catch (e: Throwable) {

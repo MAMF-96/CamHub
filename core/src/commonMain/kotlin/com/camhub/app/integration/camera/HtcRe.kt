@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -221,13 +222,16 @@ internal class HtcRe private constructor(private val host: String, private val l
                 var count = 0
                 var since = currentTimeMillis()
                 var slow = 0
+                val lost = MutableStateFlow(0)
                 // UDP as in its own app: over TCP late pictures pile up.
-                rtspJpegFrames(startView(), udpFirst = true).collect { p ->
+                rtspJpegFrames(startView(), udpFirst = true, even = true, onLost = { lost.update { it + 1 } }).collect { p ->
                     send(p)
                     count++
                     val ms = currentTimeMillis() - since
                     if (ms >= 2_000) {
-                        slow = if (count * 1_000L / ms < 12) slow + 1 else 0
+                        // One lost packet costs the whole picture: with smaller ones that happens less.
+                        val holes = lost.getAndUpdate { 0 }
+                        slow = if (holes * 8 > count) slow + 2 else if (count * 1_000L / ms < 12) slow + 1 else 0
                         count = 0; since += ms
                         if (slow > 3 && !small) { small = true; this@channelFlow.launch { runCatchingCancellable { ask(233, byteArrayOf(1)) } } }
                     }

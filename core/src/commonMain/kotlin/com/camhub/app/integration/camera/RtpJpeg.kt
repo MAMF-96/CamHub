@@ -24,6 +24,10 @@ class RtpJpegAssembler(private val payloadType: Int = 26) {
     /** Bytes of the current picture; -1 = something was lost, wait for the next picture. */
     private var size = -1
     private var timestamp = 0
+    /** Time of the picture last seen (90 kHz), and how many pictures had a hole. */
+    var seen: Int? = null; private set
+    var lost = 0; private set
+    private var whole = true
     private var header = ByteArray(0)
     /** Tables sent in-band may be sent once and then only referred to by their Q. */
     private val tables = mutableMapOf<Int, ByteArray>()
@@ -36,6 +40,9 @@ class RtpJpegAssembler(private val payloadType: Int = 26) {
         var at = rtp.start
         val end = rtp.end
         val ts = rtp.timestamp
+        // Left over from an earlier picture.
+        if (seen?.let { ts - it in -90_000..-1 } == true) return null
+        if (ts != seen) { if (!whole) lost++; seen = ts; whole = false }
         if (at + 8 > end) return null
         val offset = (u8(at + 1) shl 16) or u16(at + 2)
         val type = u8(at + 4)
@@ -72,6 +79,7 @@ class RtpJpegAssembler(private val payloadType: Int = 26) {
         if (!rtp.last) return null
         val done = size
         size = -1
+        whole = true
         if (done < 2) return null
         val closed = scan[done - 2] == 0xFF.toByte() && scan[done - 1] == 0xD9.toByte()
         val jpeg = header.copyOf(header.size + done + if (closed) 0 else 2)
@@ -116,6 +124,22 @@ private val HUFFMAN: List<List<Int>> = listOf(
         A2A3A4A5A6A7A8A9AAB2B3B4B5B6B7B8B9BAC2C3C4C5C6C7C8C9CAD2D3D4D5D6D7D8D9DAE2E3E4E5E6E7E8E9EAF2F3F4F5F6F7F8F9FA""",
     ),
 )
+
+/** When to show pictures that come over Wi-Fi in bunches: a little later, and evenly, as they were taken. */
+internal class Playout(private val aheadMs: Long = 200) {
+    private var last = 0
+    private var due = 0L
+
+    /** [time] of the picture in 90 kHz; the answer is on the clock of [now]. */
+    fun due(time: Int, now: Long): Long {
+        val step = (time - last) / 90L
+        last = time
+        due = if (due == 0L || step !in 0..1_000) now + aheadMs else due + step
+        // Late: show it at once, and the ones after it as much later. That is won back bit by bit.
+        if (due < now) due = now else if (due > now + 500) due = now + aheadMs else if (due > now + aheadMs) due -= 2 + maxOf(0, due - now - aheadMs - 100) / 8
+        return due
+    }
+}
 
 /** Headers for cameras that leave them out altogether: no colour subsampling, standard tables at [quality] percent. */
 internal fun plainJpegHeader(width: Int, height: Int, quality: Int): ByteArray =

@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -165,24 +166,32 @@ private val udpOnly = MutableStateFlow<Set<String>>(emptySet())
 /**
  * Live JPEG pictures from an RTSP camera whose video is motion-JPEG, which the platform players cannot show.
  * Media comes through the RTSP connection; if the camera refuses that or sends nothing, over UDP.
+ * [even] shows them at the pace they were taken; [onLost] hears of every picture that came with a hole.
  */
-fun rtspJpegFrames(url: String, udpFirst: Boolean = false): Flow<ByteArray> = channelFlow {
+fun rtspJpegFrames(url: String, udpFirst: Boolean = false, even: Boolean = false, onLost: () -> Unit = {}): Flow<ByteArray> = channelFlow {
     var shown = false
     var askedSound = false
-    val emit: suspend (ByteArray) -> Unit = { shown = true; RtspJpegActivity.mark(url); send(it) }
+    val playout = Playout()
+    val waiting = Channel<Pair<Long, ByteArray>>(16, BufferOverflow.DROP_OLDEST)
+    val showing = if (!even) null else launch { for ((due, jpeg) in waiting) { delay(due - currentTimeMillis()); send(jpeg) } }
+    val emit: suspend (ByteArray, Int) -> Unit = { jpeg, time ->
+        shown = true
+        RtspJpegActivity.mark(url)
+        if (even) waiting.trySend(playout.due(time, currentTimeMillis()) to jpeg) else send(jpeg)
+    }
     try {
         if (udpFirst) try {
-            play(url, udp = true, { askedSound = true }, emit)
+            play(url, udp = true, { askedSound = true }, onLost, emit)
         } catch (_: NoPictureException) {
             // TCP, then.
         }
         if (url !in udpOnly.value) try {
-            play(url, udp = false, { askedSound = true }, emit)
+            play(url, udp = false, { askedSound = true }, onLost, emit)
         } catch (_: NoPictureException) {
             // Fall through to UDP.
         }
         try {
-            play(url, udp = true, { askedSound = true }) { if (url !in udpOnly.value) udpOnly.update { s -> s + url }; emit(it) }
+            play(url, udp = true, { askedSound = true }, onLost) { jpeg, time -> if (url !in udpOnly.value) udpOnly.update { s -> s + url }; emit(jpeg, time) }
         } catch (e: NoPictureException) {
             // Another camera on the same address, perhaps: start over with TCP.
             udpOnly.update { it - url }
@@ -191,10 +200,12 @@ fun rtspJpegFrames(url: String, udpFirst: Boolean = false): Flow<ByteArray> = ch
     } catch (e: Exception) {
         if (e !is CancellationException && !shown) soundless.update { if (askedSound) it + url else it - url }
         throw e
+    } finally {
+        showing?.cancel()
     }
 }
 
-private suspend fun play(url: String, udp: Boolean, onAskSound: () -> Unit, emit: suspend (ByteArray) -> Unit): Unit = withRtsp(url) { rtsp ->
+private suspend fun play(url: String, udp: Boolean, onAskSound: () -> Unit, onLost: () -> Unit, emit: suspend (ByteArray, Int) -> Unit): Unit = withRtsp(url) { rtsp ->
     val (video, base) = rtsp.describe()
     RtspJpegActivity.mark(url)
     if (!video.isJpeg) throw CameraHttpException("The camera's video is not JPEG")
@@ -211,7 +222,12 @@ private suspend fun play(url: String, udp: Boolean, onAskSound: () -> Unit, emit
     /** The picture matters more: whatever goes wrong here, go on without sound. */
     suspend fun setupSound(transport: String): RtspReply? =
         if (sound == null) null else runCatchingCancellable { onAskSound(); rtsp.request("SETUP", soundTrack, transport) }.getOrNull()?.takeIf { it.status == 200 }
-    suspend fun media(packet: ByteArray) { pictures.feed(packet)?.let { lastPicture = currentTimeMillis(); emit(it) } }
+    suspend fun media(packet: ByteArray) {
+        val before = pictures.lost
+        val jpeg = pictures.feed(packet)
+        if (pictures.lost != before) onLost()
+        if (jpeg != null) { lastPicture = currentTimeMillis(); emit(jpeg, pictures.seen ?: 0) }
+    }
 
     if (!udp) try {
         val setup = rtsp.request("SETUP", track, "Transport: RTP/AVP/TCP;unicast;interleaved=0-1")

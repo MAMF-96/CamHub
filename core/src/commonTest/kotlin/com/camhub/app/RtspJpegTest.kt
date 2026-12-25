@@ -1,5 +1,6 @@
 package com.camhub.app
 
+import com.camhub.app.integration.camera.Playout
 import com.camhub.app.integration.camera.RtpJpegAssembler
 import com.camhub.app.integration.camera.RtspSound
 import com.camhub.app.integration.camera.decodeULaw
@@ -56,6 +57,34 @@ class RtspJpegTest {
         // Tables may be sent once and only named afterwards.
         assertNotNull(a.feed(packet(0, data(10, 0), last = true, ts = 6, tables = null)))
         assertNull(RtpJpegAssembler().feed(packet(0, data(10, 0), last = true, tables = null)))
+    }
+
+    @Test
+    fun countsPicturesWithHoles() {
+        val a = RtpJpegAssembler()
+        for (ts in 1..3) assertNotNull(a.feed(packet(0, data(10, 0), last = true, ts = ts)))
+        assertEquals(0, a.lost)
+        a.feed(packet(0, data(100, 0), last = false, ts = 4))
+        a.feed(packet(200, data(100, 0), last = true, ts = 4))
+        assertNotNull(a.feed(packet(0, data(10, 0), last = true, ts = 5)))
+        assertEquals(1, a.lost)
+        assertEquals(5, a.seen)
+    }
+
+    @Test
+    fun showsBunchedPicturesEvenly() {
+        val p = Playout()
+        // Taken every 40 ms, arriving three at a time.
+        val due = (0 until 30).map { p.due(it * 3600, 10_000L + it / 3 * 120 + 80) }
+        assertTrue(due.zipWithNext { a, b -> b - a }.all { it in 38..40 }, due.toString())
+        // A long gap: at once, no pile-up, and never far behind.
+        assertEquals(20_000, p.due(30 * 3600, 20_000))
+        assertEquals(20_040, p.due(31 * 3600, 20_001))
+        assertEquals(20_202, p.due(5, 20_002), "the camera started over")
+        assertTrue((1..200).all { p.due(5 + it * 9000, 20_002L + it) <= 20_502L + it })
+        // The camera's clock runs too fast: no jumps.
+        val fast = Playout()
+        assertTrue((0 until 300).map { fast.due(it * 3600, 10_000L + it * 33) }.zipWithNext { a, b -> b - a }.all { it in 25..40 })
     }
 
     @Test

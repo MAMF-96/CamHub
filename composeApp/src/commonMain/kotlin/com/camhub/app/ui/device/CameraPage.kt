@@ -192,7 +192,7 @@ private fun Page(
     // Half-duplex talk-back: the camera's own audio is muted while the mic button is held.
     val talk = rememberTalkController(d.id)
     // Above the layout: turning the phone or opening a panel never touches the stream or a recording.
-    val feed = rememberCameraFeed(d, muted || talk.talking)
+    val feed = rememberCameraFeed(d, muted || talk.talking, maxFps = 30)
     val canListen = (native && nativeVideoSupported && d.hasAudio != false) || (feed?.audio != null && pcmPlaybackSupported)
     val talkIssue = talk.issue
     LaunchedEffect(talkIssue) { if (talkIssue != null) talk.issueText(arabic)?.let { notice = CaptureNotice(it, isError = true) } }
