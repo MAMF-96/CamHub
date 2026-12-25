@@ -29,6 +29,7 @@ import com.camhub.app.integration.camera.HtcReLink
 import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.HtcReWifiException
 import com.camhub.app.integration.camera.LoginRefusedException
+import com.camhub.app.integration.camera.runCatchingCancellable
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.Inet4Address
@@ -56,6 +57,9 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+
+/** No Wi-Fi will help. */
+private class AsleepException(why: String) : CameraHttpException(why)
 
 private fun failed(why: String): Nothing = throw CameraHttpException(why)
 
@@ -107,17 +111,30 @@ class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
         if (own && declined) throw HtcReWifiException("The phone was not allowed to join it. Tap Connect to try again")
         // Its own, left a moment ago, may still be there.
         if (withTimeoutOrNull(3_000) { CameraHotspot.state.first { it != HotspotState.JOINED && it != HotspotState.JOINING } } == null) failed("The phone is on another camera's Wi-Fi; leave that first")
-        val device = find(12_000) ?: failed("No HTC RE near. Switch it on (hold it in the hand) and bring it close")
-        val gatt = ReGatt(app, device)
-        var ready = false
-        try {
-            gatt.connect()
-            gatt.logIn(password)
-            val old = gatt.listen()
-            try { if (own) ownWifi(gatt, old) else direct(gatt, old) } catch (e: CameraHttpException) { throw HtcReWifiException(e.message.orEmpty()) }.also { ready = true; gatt.whisper() }.let(::awake)
-        } finally {
-            if (!ready) gatt.close()
+        var why: CameraHttpException? = null
+        // Bluetooth connections fail now and then for no reason; a new one often works.
+        repeat(3) { i ->
+            if (i > 0) delay(2_000)
+            val gatt = ReGatt(app, find(12_000) ?: throw why ?: CameraHttpException("No HTC RE near. Switch it on (hold it in the hand) and bring it close"))
+            var ready = false
+            try {
+                val old = try {
+                    gatt.connect()
+                    gatt.logIn(password)
+                    gatt.listen()
+                } catch (e: LoginRefusedException) {
+                    throw e
+                } catch (e: CameraHttpException) {
+                    why = e
+                    return@repeat
+                }
+                return@withLock try { if (own) ownWifi(gatt, old) else direct(gatt, old) } catch (e: AsleepException) { throw e } catch (e: CameraHttpException) { throw HtcReWifiException(e.message.orEmpty()) }
+                    .also { ready = true; gatt.whisper() }.let(::awake)
+            } finally {
+                if (!ready) gatt.close()
+            }
         }
+        throw why!!
     }
 
     /** Without it the phone's Wi-Fi naps between packets, and the picture stutters. */
@@ -247,10 +264,20 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
 
     private suspend fun write(n: Int, value: ByteArray, pause: Boolean = true) {
         val c = char(n)
-        val status = run("write ${n.toString(16)}") { c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; c.value = value; it.writeCharacteristic(c) }.first
-        // 11 ("not long"): seen on real cameras for writes that worked.
-        if (status != 0 && status != 11) failed("Bluetooth refused (write ${n.toString(16)}: $status)")
+        var left = 5
+        while (true) {
+            val status = run("write ${n.toString(16)}") { c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT; c.value = value; it.writeCharacteristic(c) }.first
+            // 11 ("not long"): seen on real cameras for writes that worked.
+            if (status == 0 || status == 11) break
+            if (--left == 0) failed("Bluetooth refused (write ${n.toString(16)}: $status)")
+            delay(PAUSE)
+        }
         if (pause) delay(PAUSE)
+    }
+
+    private suspend fun subscribe(n: Int, why: String) {
+        var left = 10
+        while (!subscribe(n)) { if (--left == 0) failed("Bluetooth refused ($why)"); delay(500) }
     }
 
     private suspend fun subscribe(n: Int): Boolean {
@@ -300,7 +327,7 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
     }
 
     suspend fun logIn(password: String) {
-        if (!subscribe(0xA106)) failed("Bluetooth refused (password)")
+        subscribe(0xA106, "password")
         if (isPassword(password)) return
         // Fresh from the factory: it gets the password the user chose.
         if (password == HtcReLinks.FACTORY_PASSWORD || password.length !in 8..15 || !isPassword(HtcReLinks.FACTORY_PASSWORD)) throw LoginRefusedException("The camera wants another password")
@@ -311,10 +338,7 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
     /** What the camera has to say comes bundled on two characteristics. True = old Bluetooth firmware. */
     suspend fun listen(): Boolean {
         gatt?.setCharacteristicNotification(char(0xA304), true)
-        for (n in listOf(0xAE01, 0xAE02)) {
-            var left = 10
-            while (!subscribe(n)) { if (--left == 0) failed("Bluetooth refused (events)"); delay(500) }
-        }
+        for (n in listOf(0xAE01, 0xAE02)) subscribe(n, "events")
         val firmware = read(0x2A26, service = 0x180A)?.decodeToString()?.filter { it in '0'..'9' }?.toIntOrNull()
         delay(PAUSE)
         return (firmware ?: 0) <= HtcReBluetooth.OLD_FIRMWARE
@@ -329,8 +353,10 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
             val echo = read(0xA107)
             if (hear(0xA101, if (old) 2_500 else 3_000).awake() && (old || echo?.firstOrNull()?.toInt() == 1)) { delay(PAUSE); return }
             delay(PAUSE)
+            // Awake already, it may not mention it.
+            if (read(0xA101).awake()) { delay(PAUSE); return }
         }
-        failed("The camera does not wake up")
+        throw AsleepException(HtcReBluetooth.asleep(runCatchingCancellable { read(0xA102) }.getOrNull()))
     }
 
     /** Bluetooth and Wi-Fi share the camera's 2.4 GHz antenna: from now on it only has to stay connected. */

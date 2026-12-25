@@ -114,6 +114,18 @@ object HtcReBluetooth {
     /** The maker's app sends it as it is, another app that works with a real camera ends it with a zero: the second form is for when the first is refused. */
     fun passwordForms(p: String): List<ByteArray> = (byteArrayOf(0) + p.encodeToByteArray()).let { listOf(it, it + 0) }
 
+    /** Three pairs of `known, value`: battery %, plugged into a computer, on a charger. What it says about why it does not wake up. */
+    fun asleep(v: ByteArray?): String {
+        val battery = v?.getOrNull(1)?.toInt()?.takeIf { v.size == 6 && it in 0..100 }
+        val usb = battery != null && v[3].toInt() != 0
+        return "The camera does not wake up" + when {
+            battery == null -> ". Charge it, and switch it off and on"
+            battery <= 10 -> ": its battery is at $battery%. Charge it first"
+            usb -> ". Unplug it from the computer (battery $battery%)"
+            else -> " (battery $battery%). Switch it off and on, and close HTC's app on every phone"
+        }
+    }
+
     fun newPassword(p: String): ByteArray = byteArrayOf(1) + p.encodeToByteArray()
 
     /** 0 and 2: right, 1 and 3: wrong; below 2 it is still the factory's. */

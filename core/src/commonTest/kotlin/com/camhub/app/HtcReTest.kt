@@ -29,6 +29,13 @@ class HtcReTest {
         assertContentEquals(b(0xF1, 4, 1), HtcReBluetooth.join(-1))
     }
 
+    @Test fun whyItSleeps() {
+        assertTrue("at 5%" in HtcReBluetooth.asleep(b(1, 5, 1, 0, 1, 0)))
+        assertTrue("computer (battery 80%)" in HtcReBluetooth.asleep(b(1, 80, 1, 1, 1, 1)))
+        assertTrue("(battery 80%). Switch" in HtcReBluetooth.asleep(b(1, 80, 1, 0, 1, 1)))
+        for (odd in listOf(null, b(), b(1), b(1, 200, 0, 0, 0, 0))) assertTrue("Charge it, and" in HtcReBluetooth.asleep(odd))
+    }
+
     @Test fun itsOwnWifi() {
         val name = "HTC RE own Wi-Fi 1234567890"
         val p = HtcReBluetooth.pieces(name.encodeToByteArray())
