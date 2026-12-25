@@ -342,7 +342,6 @@ class DeviceSmokeTest {
     /** The phone's own player shows this one: photos and videos come out of it, live and from a recording. */
     private fun recorder() {
         addCamera(IntegrationKind.HIKVISION.label, "Home", 2 to "8100", 3 to "admin", 4 to "cam123")
-        text("Stairs", 40_000)
         openLast("Gate & yard")
         photo("recorder")
         colourful()

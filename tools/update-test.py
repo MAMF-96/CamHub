@@ -39,7 +39,9 @@ try: print("asking GitHub still allowed:", urllib.request.urlopen("https://api.g
 except Exception as e: print("asking GitHub:", e, flush=True)
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
-ok = tap("Settings", APP, 120) 
+ok = tap("Settings", APP, 120)
+# Or it finds a button of the page that is just leaving.
+time.sleep(4)
 # It may have found the release by itself; then there is nothing to check.
 got = ok and tap(["Update", "Check now"], APP, 90)
 for _ in range(4):
