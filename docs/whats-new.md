@@ -1,5 +1,12 @@
 # What's new
 
+## 1.11.1
+
+- Fixed: the recordings of a Hikvision or Dahua recorder ended with an error (“?”) instead of a list.
+- Photo and video buttons now work for cameras of a recorder and all others shown over RTSP, also while you watch a recording. So you can save a piece of a recording to the phone. These videos have no sound.
+- The app still finds new versions when GitHub is busy.
+- When something goes wrong, the message says more than “?”.
+
 ## 1.11.0
 
 - Ring doorbells and cameras (experimental): live picture with sound, battery level, and alerts for ringing and motion. You sign in on Ring's own page; Cam Hub never sees your password.

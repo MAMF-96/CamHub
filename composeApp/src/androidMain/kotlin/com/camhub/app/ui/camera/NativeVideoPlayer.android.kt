@@ -1,5 +1,6 @@
 package com.camhub.app.ui.camera
 
+import android.graphics.Bitmap
 import android.view.TextureView
 import android.graphics.Paint
 import android.graphics.ColorMatrixColorFilter
@@ -39,7 +40,11 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
 import androidx.media3.ui.PlayerView
 import com.camhub.app.R
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.math.roundToInt
 
 
 /**
@@ -86,7 +91,7 @@ private object SharedPlayers {
 
 @OptIn(UnstableApi::class)
 @Composable
-actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean, onPosition: ((Long) -> Unit)?) {
+actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean, onPosition: ((Long) -> Unit)?, feed: CameraFeed?) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     var buffering by remember(url) { mutableStateOf(true) }
@@ -134,16 +139,23 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
     LaunchedEffect(p, error, attempt, paused) {
         if (p != null && error != null && !paused) { delay(5_000); p.prepare(); attempt++ }
     }
+    var view by remember { mutableStateOf<TextureView?>(null) }
+    DisposableEffect(feed, p, view) {
+        val v = view
+        val grab: (suspend (Int, Int) -> ByteArray?)? = if (p == null || v == null) null else { w, h -> jpegOf(v, p, w, h) }
+        feed?.grab = grab
+        onDispose { if (feed?.grab === grab) feed?.grab = null }
+    }
     Box(modifier, contentAlignment = Alignment.Center) {
         if (p != null) AndroidView(
             factory = { ctx ->
-                (LayoutInflater.from(ctx).inflate(R.layout.camera_player, null) as PlayerView).also { it.player = p }
+                (LayoutInflater.from(ctx).inflate(R.layout.camera_player, null) as PlayerView).also { it.player = p; view = it.videoSurfaceView as? TextureView }
             },
             update = {
                 it.player = p
                 (it.videoSurfaceView as? TextureView)?.setLayerPaint(if (boost) Paint().apply { colorFilter = ColorMatrixColorFilter(NightBoostMatrix.values) } else null)
             },
-            onRelease = { it.player = null },
+            onRelease = { it.player = null; view = null },
             modifier = Modifier.look(LocalPictureLook.current).fillMaxSize(),
         )
         if (error != null && fallbackSnapshotUrl != null) SnapshotView(fallbackSnapshotUrl, 1_000, Modifier.fillMaxSize())
@@ -156,4 +168,15 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
             buffering -> CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp)
         }
     }
+}
+
+/** The picture on [view] as a JPEG of [w] x [h], or as large as the camera sends it; null before the first one. Main thread, except for the packing. */
+private suspend fun jpegOf(view: TextureView, player: ExoPlayer, w: Int, h: Int): ByteArray? {
+    val v = player.videoSize
+    if (v.width <= 0 || v.height <= 0 || !view.isAvailable) return null
+    // A video only while it moves, not with the app in the background; a photo also of the last picture of a recording.
+    if (if (w > 0) !player.isPlaying else player.playbackState != Player.STATE_READY && player.playbackState != Player.STATE_ENDED) return null
+    // Many recorders send a picture squeezed to half its width.
+    val picture = if (w > 0) view.getBitmap(w, h) else view.getBitmap((v.width * v.pixelWidthHeightRatio).roundToInt(), v.height)
+    return picture?.let { b -> withContext(Dispatchers.Default) { ByteArrayOutputStream().also { b.compress(Bitmap.CompressFormat.JPEG, 90, it); b.recycle() }.toByteArray() } }
 }

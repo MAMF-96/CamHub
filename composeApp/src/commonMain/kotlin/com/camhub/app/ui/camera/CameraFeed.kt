@@ -1,6 +1,8 @@
 package com.camhub.app.ui.camera
 
 import com.camhub.app.integration.camera.feedMode
+import com.camhub.app.integration.camera.runCatchingCancellable
+import com.camhub.app.media.jpegSize
 import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.integration.camera.CameraFrame
 import androidx.compose.runtime.Composable
@@ -54,6 +56,8 @@ class CameraFeed internal constructor(val kind: CameraStreamKind) {
     /** Microphone PCM (8 kHz mono) where the camera has one we can read (V720, Z-IoT). */
     var audio: Flow<ShortArray>? = null; internal set
     var look by mutableStateOf(PictureLook()); internal set
+    /** Takes the picture on the screen out of the platform's player, as a JPEG of that size (0 = its own); null before the first one. */
+    internal var grab: (suspend (width: Int, height: Int) -> ByteArray?)? = null
     /** Video recording needs a continuous stream; snapshot-only cameras can take photos only. */
     val canRecord: Boolean get() = kind == CameraStreamKind.V720 || kind == CameraStreamKind.MJPEG
 }
@@ -112,6 +116,29 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
             } finally {
                 player.close()
             }
+        }
+    }
+    return feed
+}
+
+/**
+ * For cameras that only the platform's player shows (RTSP, HLS): what it shows, for photos and, while [recording], for a
+ * video. Without sound: the player keeps that to itself. Give it to the [CameraView] or [NativeVideoPlayer] on the screen.
+ */
+@Composable
+fun rememberPlayerFeed(device: SmartDevice, recording: Boolean): CameraFeed {
+    val feed = remember(device.id) { CameraFeed(CameraStreamKind.MJPEG) }
+    SideEffect { feed.look = device.look }
+    LaunchedEffect(feed, recording) {
+        // All pictures of a video have one size, whatever the player shows next; larger ones would come too slowly.
+        var size = 0 to 0
+        while (recording) {
+            val t0 = currentTimeMillis()
+            runCatchingCancellable { feed.grab?.invoke(size.first, size.second) }.getOrNull()?.let { j ->
+                if (size.first > 0) feed.jpegFlow.tryEmit(j)
+                else jpegSize(j)?.let { (w, h) -> size = minOf(w, 1_280).let { it to (h * it / w).coerceAtLeast(1) } }
+            }
+            delay((80 - (currentTimeMillis() - t0)).coerceAtLeast(20))
         }
     }
     return feed

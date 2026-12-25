@@ -330,7 +330,7 @@ class RawCamerasLiveTest {
         val l = withTimeout(20_000) { hub.cameras.first { it.isNotEmpty() } }
         assertEquals(listOf("Gate & yard", "Stairs", "Garage"), l.map { it.name })
         assertEquals("iDS-7116HQHI-M1/S", l.first().model)
-        assertEquals(listOf(101, 201, 1701).map { "rtsp://admin:cam123@127.0.0.1:8554/Streaming/Channels/$it" }, l.map { it.streamUrl })
+        assertEquals(listOf(101, 201, 1701).map { "rtsp://admin:cam123@127.0.0.1:8104/Streaming/Channels/$it" }, l.map { it.streamUrl })
         l.forEach { assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, it.snapshotUrl!!, credentialHost = it.ipAddress))) }
         extras(l[1]).set("quality", 1)
         assertEquals(listOf("101", "202", "1701"), hub.cameras.first { c -> c[1].streamUrl!!.endsWith("2") }.map { it.streamUrl!!.substringAfterLast('/') })
@@ -350,7 +350,7 @@ class RawCamerasLiveTest {
         val day = LocalDate(2026, 3, 1)
         val parts = r.of(day)
         assertEquals(listOf("00:00-06:30 false", "09:15:10-09:16 true", "18:40-18:42:30 true"), parts.map { "${it.from.time}-${it.to.time} ${it.event}" })
-        assertEquals("rtsp://admin:cam123@127.0.0.1:8554/Streaming/tracks/101/?starttime=20260301T091510Z&endtime=20260301T184230Z", r.play(parts[1].from, parts[2].to))
+        assertEquals("rtsp://admin:cam123@127.0.0.1:8104/Streaming/tracks/101/?starttime=20260301T091510Z&endtime=20260301T184230Z", r.play(parts[1].from, parts[2].to))
         assertEquals(listOf(RecorderDisk(1863, null)), r.disks())
 
         coroutineScope { listOf(l[1], l[2]).map { async { alarm(it) } }.forEach { assertEquals(CameraAlarm.MOTION, it.await()) } }
@@ -391,7 +391,7 @@ class RawCamerasLiveTest {
         assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, d.snapshotUrl!!, credentialHost = d.ipAddress)))
         // At home the way over the internet is left alone.
         hub.addIntegration(hub.configs.single().copy(host = "127.0.0.1", awayHost = "127.0.0.2"))
-        withTimeout(20_000) { hub.cameras.first { l -> l.firstOrNull()?.streamUrl == "rtsp://admin:cam123@127.0.0.1:8554/Streaming/Channels/101" } }
+        withTimeout(20_000) { hub.cameras.first { l -> l.firstOrNull()?.streamUrl == "rtsp://admin:cam123@127.0.0.1:8104/Streaming/Channels/101" } }
     }
 
     /** Somebody else's network has another device at the recorder's address. */

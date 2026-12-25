@@ -29,22 +29,25 @@ internal suspend fun TcpConnection.readHead(): RawHttpHead {
 
 /**
  * Sends one request and gives [block] the open connection behind the answer's head. On a 401 once more with the login of
- * [a], Digest or Basic. [headers] are whole lines.
+ * [a], Digest or Basic. [headers] are whole lines. A [body] goes out only with the login: some hang up on one from a stranger.
  */
 internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String, headers: List<String> = emptyList(), body: String? = null, block: suspend (TcpConnection, RawHttpHead) -> T): T {
-    suspend fun <R> once(authorization: String?, block: suspend (TcpConnection, RawHttpHead) -> R): R = withTcp(a.host, a.port) { c ->
+    suspend fun <R> once(authorization: String?, body: String?, block: suspend (TcpConnection, RawHttpHead) -> R): R = withTcp(a.host, a.port) { c ->
         val lines = listOf("$method $path HTTP/1.1", "Host: ${a.host}:${a.port}") + headers + listOfNotNull(body?.let { "Content-Length: ${it.encodeToByteArray().size}" }, authorization?.let { "Authorization: $it" })
         c.output.writeByteArray((lines.joinToString("\r\n") + "\r\n\r\n" + body.orEmpty()).encodeToByteArray())
         c.output.flush()
-        block(c, withTimeoutOrNull(5_000) { c.readHead() } ?: throw CameraHttpException("Camera not answering"))
+        block(c, withTimeoutOrNull(if (body == null) 5_000 else 15_000) { c.readHead() } ?: throw CameraHttpException("Camera not answering"))
     }
     var challenge: List<String>? = null
     var result: Result<T>? = null
-    once(null) { c, h -> if (h.status == 401 && a.user.isNotEmpty()) challenge = h.headers.filter { it.first == "www-authenticate" }.map { it.second } else result = Result.success(block(c, h)) }
+    val held = body != null && a.user.isNotEmpty()
+    once(null, if (held) "" else body) { c, h -> if (h.status == 401 && a.user.isNotEmpty()) challenge = h.headers.filter { it.first == "www-authenticate" }.map { it.second } else if (!held) result = Result.success(block(c, h)) }
+    // It wants no login at all.
+    if (held && challenge == null) return once(null, body, block)
     result?.let { return it.getOrThrow() }
     val address = "${a.host}:${a.port}"
     DigestHosts.check(address, "${a.user}:${a.password}")
-    return once(authorizationFor(challenge.orEmpty(), a, method, path)) { c, h -> DigestHosts.onAnswer(address, "${a.user}:${a.password}", h.status, path); block(c, h) }
+    return once(authorizationFor(challenge.orEmpty(), a, method, path), body) { c, h -> DigestHosts.onAnswer(address, "${a.user}:${a.password}", h.status, path); block(c, h) }
 }
 
 @OptIn(ExperimentalEncodingApi::class)

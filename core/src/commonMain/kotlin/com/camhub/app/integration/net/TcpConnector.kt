@@ -9,6 +9,7 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.ByteWriteChannel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 
 /** An open raw TCP connection. [output] is not auto-flushed: call `flush()` after writing. */
 interface TcpConnection {
@@ -24,9 +25,17 @@ interface TcpConnection {
 class TcpConnector {
     private val selector = SelectorManager(Dispatchers.IO)
 
+    /** Never on the caller's thread: Android forbids it on the one that draws, with an error that says nothing. */
     suspend fun connect(host: String, port: Int): TcpConnection {
-        val socket = aSocket(selector).tcp().connect(host, port)
-        return KtorTcpConnection(socket)
+        var made: TcpConnection? = null
+        try {
+            withContext(Dispatchers.IO) { made = KtorTcpConnection(aSocket(selector).tcp().connect(host, port)) }
+            return made!!
+        } catch (e: Throwable) {
+            // Given up on just as it was there.
+            made?.close()
+            throw e
+        }
     }
 
     fun close() = selector.close()

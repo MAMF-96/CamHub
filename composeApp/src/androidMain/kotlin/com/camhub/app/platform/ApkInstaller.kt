@@ -46,12 +46,13 @@ class ApkInstaller(private val context: Context) : UpdateInstaller {
         // Still there from last time, when the user said no or missed the question.
         if (r.sha256.isNotEmpty() && file.length() == r.size && sha256(file) == r.sha256) return file
         file.delete()
-        // Twice: the file, and the system's copy of it.
-        if (context.cacheDir.usableSpace < r.size * 2) throw UpdateRefused(Why.NO_SPACE)
         val c = URL(r.url).openConnection() as HttpURLConnection
         c.connectTimeout = 15_000; c.readTimeout = 30_000
         try {
             if (c.responseCode != 200) error("HTTP ${c.responseCode}")
+            val size = if (r.size > 0) r.size else c.contentLengthLong
+            // Twice: the file, and the system's copy of it.
+            if (context.cacheDir.usableSpace < size * 2) throw UpdateRefused(Why.NO_SPACE)
             c.inputStream.use { from -> file.outputStream().use { to ->
                 val buffer = ByteArray(64 * 1024)
                 var done = 0L; var told = 0f
@@ -60,7 +61,7 @@ class ApkInstaller(private val context: Context) : UpdateInstaller {
                     val n = from.read(buffer)
                     if (n < 0) break
                     to.write(buffer, 0, n); done += n
-                    val part = if (r.size > 0) (done.toFloat() / r.size).coerceAtMost(0.99f) else 0f
+                    val part = if (size > 0) (done.toFloat() / size).coerceAtMost(0.99f) else 0f
                     if (part - told >= 0.01f) { told = part; progress(part) }
                 }
             } }

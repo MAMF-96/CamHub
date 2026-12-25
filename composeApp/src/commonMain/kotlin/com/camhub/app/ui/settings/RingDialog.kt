@@ -47,7 +47,7 @@ internal fun RingDialog(vm: CamHubViewModel, old: IntegrationConfig?, arabic: Bo
     LaunchedEffect(signIn) { page = signIn?.page() }
     LaunchedEffect(end) {
         val s = signIn ?: return@LaunchedEffect
-        vm.addRing(s, end ?: return@LaunchedEffect, old?.id).onSuccess { onDismiss() }.onFailure { error = it.message ?: "?"; signIn = null }
+        vm.addRing(s, end ?: return@LaunchedEffect, old?.id).onSuccess { onDismiss() }.onFailure { error = it.message ?: it::class.simpleName ?: "?"; signIn = null }
     }
     val s = signIn
     if (s == null) Dialog(onDismissRequest = onDismiss) {

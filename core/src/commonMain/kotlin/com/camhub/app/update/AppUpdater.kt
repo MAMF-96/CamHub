@@ -1,6 +1,7 @@
 package com.camhub.app.update
 
 import com.camhub.app.integration.camera.runCatchingCancellable
+import com.camhub.app.integration.camera.withoutRedirects
 import com.camhub.app.storage.PreferencesStorage
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.timeout
@@ -91,7 +92,7 @@ class AppUpdater(
         if (before == Step.Checking || before is Step.Downloading || before == Step.Asking || !_step.compareAndSet(before, Step.Checking)) return false
         var after: Step = before
         try {
-            val r = runCatchingCancellable { latest() }
+            val r = runCatchingCancellable { latest() }.recoverCatching { e -> fromWebPage() ?: throw e }
             r.onSuccess { found ->
                 _release.value = found?.takeIf { isNewer(it.version, current) }
                 after = if (_release.value == null) Step.UpToDate else Step.Idle
@@ -111,6 +112,16 @@ class AppUpdater(
         check(r.status == HttpStatusCode.OK) { "HTTP ${r.status.value}" }
         return parseRelease(r.bodyAsText())
     }
+
+    /**
+     * The page people see sends on to the newest release, and is not counted like the questions above: a mobile network has
+     * many phones behind one address. Without what is new, or a checksum; Android only takes an app with the same signature.
+     */
+    private suspend fun fromWebPage(): AppRelease? = runCatchingCancellable {
+        val r = http.withoutRedirects().get("https://github.com/$REPO/releases/latest") { timeout { requestTimeoutMillis = 30_000; connectTimeoutMillis = 15_000; socketTimeoutMillis = 30_000 } }
+        val version = Regex("/$REPO/releases/tag/v([0-9.]+)$").find(r.headers["Location"].orEmpty())?.groupValues?.get(1)
+        version?.let { AppRelease(it, "", "https://github.com/$REPO/releases/download/v$it/CamHub-$it-debug.apk", 0, "") }
+    }.getOrNull()
 
     /** Again while the system asks: the question may have been swiped away. */
     fun update() {

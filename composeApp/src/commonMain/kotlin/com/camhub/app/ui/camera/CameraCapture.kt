@@ -62,7 +62,7 @@ internal val captureScope = CoroutineScope(SupervisorJob() + Dispatchers.Default
 /** Saves the feed's latest JPEG as a photo; [stamp] writes the date and time on it. */
 suspend fun savePhoto(feed: CameraFeed, cameraName: String, stamp: Boolean): SavedMedia {
     // Pressed right after opening the camera: the first picture is still on its way.
-    val now = withTimeoutOrNull(5_000) { while (feed.latestJpeg == null) delay(50); feed.latestJpeg } ?: error("No picture yet")
+    val now = withTimeoutOrNull(5_000) { var j = feed.grab?.invoke(0, 0) ?: feed.latestJpeg; while (j == null) { delay(50); j = feed.grab?.invoke(0, 0) ?: feed.latestJpeg }; j } ?: error("No picture yet")
     val jpeg = withContext(Dispatchers.Default) { finishedJpeg(now, feed.look, if (stamp) currentTimeMillis() else null) }
     return MediaSaver.savePhoto(captureFileName(cameraName, captureStamp(), "jpg"), jpeg)
 }

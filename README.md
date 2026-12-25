@@ -61,7 +61,7 @@ Stuck? The [guide](docs/guide.md#when-something-does-not-work) has short answers
 | 📱 An old phone | With the Android app "IP Webcam" |
 | 🛠️ Home-made | ESP32-CAM, go2rtc, Frigate |
 
-**Please know:** so far only two cameras have been tried for real: a V720 (live picture and sound) and an HTC RE, which is still being improved. All other kinds were
+**Please know:** so far only three have been tried for real: a V720 (live picture and sound), a Hikvision recorder (live picture, motion settings) and an HTC RE, which is still being improved. All other kinds were
 tested with simulated cameras, Ring included. Yours should work, but it may not. Cameras that only talk to their maker's own cloud,
 like many Tuya and Smart Life ones, cannot work. The same goes for recorders that only talk to a cloud.
 

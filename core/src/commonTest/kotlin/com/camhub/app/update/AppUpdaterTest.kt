@@ -5,6 +5,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -81,6 +82,16 @@ class AppUpdaterTest {
         answer = HttpStatusCode.Forbidden to "{}"
         val u = updater(); u.checkNow()
         u.step.first { (it as? AppUpdater.Step.CheckFailed)?.busy == true }
+    }
+
+    @Test fun asksTheWebPageWhenGitHubIsBusy() = runTest {
+        val http = HttpClient(MockEngine { r ->
+            if (r.url.host == "api.github.com") respond("{}", HttpStatusCode.Forbidden)
+            else respond("", HttpStatusCode.Found, headersOf("Location", "https://github.com/MAMF-96/CamHub/releases/tag/v1.12.0"))
+        }) { expectSuccess = false }
+        val u = AppUpdater(backgroundScope, http, prefs, "1.9.2", object : UpdateInstaller { override suspend fun install(release: AppRelease, progress: (Float) -> Unit) {} })
+        u.checkNow()
+        assertEquals("https://github.com/MAMF-96/CamHub/releases/download/v1.12.0/CamHub-1.12.0-debug.apk", u.release.first { it != null }?.url)
     }
 
     @Test fun refusalsAreTold() = runTest {

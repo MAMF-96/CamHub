@@ -336,6 +336,24 @@ class DeviceSmokeTest {
         openLast("Ear")
         photo("scope")
         back()
+        recorder()
+    }
+
+    /** The phone's own player shows this one: photos and videos come out of it, live and from a recording. */
+    private fun recorder() {
+        addCamera(IntegrationKind.HIKVISION.label, "Home", 2 to "8100", 3 to "admin", 4 to "cam123")
+        text("Stairs", 40_000)
+        openLast("Gate & yard")
+        photo("recorder")
+        colourful()
+        record("recorder_recorded")
+        option("Recordings")
+        tap { scrollTo(By.textStartsWith("09:15"), "a recording") }
+        startsWith("Recording ")
+        photo("recorder_playback")
+        colourful()
+        tap { scrollTo(By.text("Back to live"), "Back to live") }
+        back()
     }
 
     private fun openLast(name: String) {

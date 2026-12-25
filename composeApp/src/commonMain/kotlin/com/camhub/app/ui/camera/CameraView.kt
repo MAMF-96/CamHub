@@ -75,14 +75,14 @@ val LocalCameraHttpClient = staticCompositionLocalOf<HttpClient> { fallbackCamer
  * Plays an RTSP / HLS [url] with the platform's video stack. [muted] = false plays the camera's
  * microphone. Platforms without a native player show [fallbackSnapshotUrl] stills, or a hint.
  * Views of the same [url] share one player (one RTSP session). [paused] = true closes the session until it turns false
- * (PV / Novatek cameras need RTSP closed while they switch mode for a photo or recording).
+ * (PV / Novatek cameras need RTSP closed while they switch mode for a photo or recording). [feed] gets its pictures.
  */
 @Composable
-expect fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier = Modifier, fallbackSnapshotUrl: String? = null, paused: Boolean = false, onPosition: ((Long) -> Unit)? = null)
+expect fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier = Modifier, fallbackSnapshotUrl: String? = null, paused: Boolean = false, onPosition: ((Long) -> Unit)? = null, feed: CameraFeed? = null)
 
 /** Live picture for a CAMERA device, whatever its transport. Cancels its network work on leaving composition. */
 @Composable
-fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolean = true, contentScale: ContentScale = ContentScale.Fit) {
+fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolean = true, contentScale: ContentScale = ContentScale.Fit, playerFeed: CameraFeed? = null) {
     val pv = remember(device.id) { PvCameras.observe(device.id) }.collectAsState(PvCameras.get(device.id)).value
     val notPaused = remember { kotlinx.coroutines.flow.MutableStateFlow(false) }
     val pvPaused by (pv?.streamPaused ?: notPaused).collectAsState()
@@ -94,7 +94,7 @@ fun CameraView(device: SmartDevice, modifier: Modifier = Modifier, muted: Boolea
             device.streamKind == CameraStreamKind.V720 -> rememberCameraFeed(device, muted)?.let { CameraFeedView(it, Modifier.fillMaxSize(), contentScale) }
             stream != null && device.streamKind == CameraStreamKind.MJPEG -> MjpegView(stream, Modifier.fillMaxSize(), contentScale, credentialHost = device.ipAddress)
             stream != null && (device.streamKind == CameraStreamKind.RTSP || device.streamKind == CameraStreamKind.HLS) ->
-                NativeVideoPlayer(stream, muted, Modifier.fillMaxSize(), device.snapshotUrl, paused = pvPaused)
+                NativeVideoPlayer(stream, muted, Modifier.fillMaxSize(), device.snapshotUrl, paused = pvPaused, feed = playerFeed)
             device.snapshotUrl != null -> SnapshotView(device.snapshotUrl!!, 1_000, Modifier.fillMaxSize(), contentScale, credentialHost = device.ipAddress)
             else -> CameraMessage(if (s.isArabic) "لا يوجد بث لهذه الكاميرا" else "No stream configured for this camera")
         }

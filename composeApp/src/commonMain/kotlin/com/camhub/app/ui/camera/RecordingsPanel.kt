@@ -74,7 +74,7 @@ fun RecordingsPanel(recordings: CameraRecordings, playing: Replay?, seconds: Lon
     var disks by remember(recordings) { mutableStateOf(emptyList<RecorderDisk>()) }
     LaunchedEffect(recordings, day, again) {
         parts = null; error = null
-        runCatchingCancellable { recordings.of(day) }.onSuccess { parts = it }.onFailure { error = it.message ?: "?" }
+        runCatchingCancellable { recordings.of(day) }.onSuccess { parts = it }.onFailure { error = it.message ?: it::class.simpleName ?: "?" }
     }
     LaunchedEffect(recordings) { disks = runCatchingCancellable { recordings.disks() }.getOrDefault(emptyList()) }
     val hint = MaterialTheme.colorScheme.onSurfaceVariant

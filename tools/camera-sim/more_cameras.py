@@ -5,7 +5,7 @@
   - Ambarella action camera (SJCAM, Yi), TCP :7878, commands only: its RTSP picture is not simulated.
   - No cameras, but easily taken for some: HTTP :8094 (a GIF for everything), :8088 (a JPEG for everything).
   - DoorBird on HTTP :8095; EseeCloud "bubble" on :8096 and "livestream" on :8097; Sony Camera Remote API on :8098;
-    Hikvision-like camera with a loudspeaker on :8099, Hikvision recorder on :8100, Dahua on :8101, one with RTSP only on :8103.
+    Hikvision-like camera with a loudspeaker on :8099, Hikvision recorder on :8100 with its video on :8104, Dahua on :8101, one with RTSP only on :8103.
   - Recorders in the protocols of single cameras: EseeCloud :8102, XMEye :34568, Reolink :9001. Logins admin / cam123.
 What they were told is in STATE of raw_cameras.py: GET http://127.0.0.1:8093/sim/state.
 """
@@ -342,7 +342,7 @@ def recorder(jpeg):
     wired = "".join('<VideoInputChannel version="2.0"><id>%d</id><inputPort>%d</inputPort><videoInputEnabled>true</videoInputEnabled><name>%s</name><resDesc>%s</resDesc></VideoInputChannel>' % (i, i, n, r) for i, n, r in ((1, "Gate &amp; yard", "1080P25"), (2, "Stairs", "720P25"), (3, "Camera 03", "NO VIDEO")))
     pages = {
         "/ISAPI/System/deviceInfo": '<DeviceInfo version="2.0"><deviceName>DVR</deviceName><model>iDS-7116HQHI-M1/S</model></DeviceInfo>',
-        "/ISAPI/Security/adminAccesses": "<AdminAccessProtocolList><AdminAccessProtocol><id>1</id><protocol>HTTP</protocol><portNo>80</portNo></AdminAccessProtocol><AdminAccessProtocol><id>4</id><protocol>RTSP</protocol><portNo>8554</portNo></AdminAccessProtocol></AdminAccessProtocolList>",
+        "/ISAPI/Security/adminAccesses": "<AdminAccessProtocolList><AdminAccessProtocol><id>1</id><protocol>HTTP</protocol><portNo>80</portNo></AdminAccessProtocol><AdminAccessProtocol><id>4</id><protocol>RTSP</protocol><portNo>8104</portNo></AdminAccessProtocol></AdminAccessProtocolList>",
         "/ISAPI/System/Video/inputs/channels": '<VideoInputChannelList version="2.0">' + wired + "</VideoInputChannelList>",
         "/ISAPI/ContentMgmt/InputProxy/channels": "<InputProxyChannelList><InputProxyChannel><id>17</id><name>Garage</name></InputProxyChannel><InputProxyChannel><id>18</id><name>Roof</name></InputProxyChannel></InputProxyChannelList>",
         "/ISAPI/ContentMgmt/InputProxy/channels/status": "<InputProxyChannelStatusList><InputProxyChannelStatus><id>17</id><online>true</online></InputProxyChannelStatus><InputProxyChannelStatus><id>18</id><online>false</online></InputProxyChannelStatus></InputProxyChannelStatusList>",
@@ -359,15 +359,20 @@ def recorder(jpeg):
         return "<CMSearchResult><responseStatus>true</responseStatus><responseStatusStrg>%s</responseStatusStrg><numOfMatches>%d</numOfMatches><matchList>%s</matchList></CMSearchResult>" % ("MORE" if page == 0 else "OK", len(items), "".join(items))
     pictures = ("/ISAPI/Streaming/channels/101/picture", "/ISAPI/Streaming/channels/201/picture", "/ISAPI/ContentMgmt/StreamingProxy/channels/1701/picture")
     class Recorder(hikvision(jpeg)):
+        def hangs_up(self, body):
+            """Strict: gets something to read before it knows who writes, and is gone without a word."""
+            if body and not self.headers.get("Authorization"): self.close_connection = True; return True
         def do_POST(self):
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
             if self.path != "/ISAPI/ContentMgmt/search": return self.reply(b"", status=401)
+            if self.hangs_up(body): return
             if self.allowed():
                 x = search(body).encode(); self.send_response(200); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
                 for c in (x[:300], x[300:]): self.wfile.write(b"%x\r\n" % len(c) + c + b"\r\n")
                 self.wfile.write(b"0\r\n\r\n")
         def do_PUT(self):
             body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            if self.hangs_up(body): return
             if not self.allowed(): return
             if self.path == "/ISAPI/System/Video/inputs/channels/1/motionDetection": motion["xml"] = body
             elif self.path != "/ISAPI/System/reboot": return self.reply(b"", status=404)
@@ -425,6 +430,45 @@ def dahua(jpeg):
             if re.match(r"/cgi-bin/snapshot\.cgi\?channel=[124]$", self.path): return self.reply(jpeg(int(time.time() * 5)), "image/jpeg")
             self.reply(b"Error", status=400)
     return Dahua
+
+def recorder_video(sk):
+    """The Hikvision recorder's RTSP, over the one connection: the same film for every camera and every recording."""
+    f, md, lock, going = sk.makefile("rb"), lambda t: hashlib.md5(t.encode()).hexdigest(), threading.Lock(), threading.Event()
+    nals = lambda u: [n for n in re.split(rb"\x00\x00\x00\x01|\x00\x00\x01", u) if n]
+    sets = ",".join(base64.b64encode(n).decode() for n in nals(UNITS[0]) if n[0] & 31 in (7, 8))
+    sdp = "v=0\r\no=- 1 1 IN IP4 0.0.0.0\r\ns=Media\r\nt=0 0\r\na=control:*\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=fmtp:96 packetization-mode=1;sprop-parameter-sets=%s\r\na=control:trackID=1\r\n" % sets
+    def play():
+        seq, i, t0 = 0, 0, time.time()
+        while not going.is_set():
+            unit = nals(UNITS[i % len(UNITS)]); packets = []
+            for k, n in enumerate(unit):
+                last = k == len(unit) - 1
+                if len(n) <= 1400: packets.append((n, last)); continue
+                cut = [n[a:a + 1398] for a in range(1, len(n), 1398)]
+                packets += [(bytes([n[0] & 0xE0 | 28, n[0] & 31 | (0x80 if j == 0 else 0) | (0x40 if j == len(cut) - 1 else 0)]) + c, last and j == len(cut) - 1) for j, c in enumerate(cut)]
+            for data, end in packets:
+                rtp = struct.pack(">BBHII", 0x80, 96 | (0x80 if end else 0), seq & 0xFFFF, i * 4500 & 0xFFFFFFFF, 7) + data; seq += 1
+                try:
+                    with lock: sk.sendall(b"$\0" + struct.pack(">H", len(rtp)) + rtp)
+                except OSError: return
+            i += 1; time.sleep(max(0, t0 + i / 20 - time.time()))
+    try:
+        while first := f.read(1):
+            if first == b"$": f.read(struct.unpack(">xH", f.read(3))[0]); continue
+            line = first + f.readline()
+            if not line.strip(): continue
+            method, url, _ = line.decode().split(); h = {}
+            while (l := f.readline().decode().strip()): k, v = l.split(":", 1); h[k.lower()] = v.strip()
+            a = dict(re.findall(r'(\w+)="?([^",]+)"?', h.get("authorization", ""))); status, extra, body = "200 OK", "", ""
+            if method == "OPTIONS": extra = "Public: OPTIONS, DESCRIBE, SETUP, PLAY, TEARDOWN, GET_PARAMETER\r\n"
+            elif a.get("response") != md(":".join([md(f"{USER}:DVR:{PASSWORD}"), "n0nce", md(f"{method}:{a.get('uri')}")])): status, extra = "401 Unauthorized", 'WWW-Authenticate: Digest realm="DVR", nonce="n0nce"\r\n'
+            elif method == "DESCRIBE": STATE["recorder"].append("video " + url.split("8104", 1)[-1]); extra, body = "Content-Type: application/sdp\r\n", sdp
+            elif method == "SETUP": extra = "Session: 1;timeout=60\r\nTransport: RTP/AVP/TCP;unicast;interleaved=0-1\r\n"
+            elif method == "PLAY": extra = "Session: 1\r\nRange: npt=0.000-\r\n"
+            with lock: sk.sendall(f"RTSP/1.0 {status}\r\nCSeq: {h['cseq']}\r\n{extra}Content-Length: {len(body)}\r\n\r\n{body}".encode())
+            if method == "PLAY" and status == "200 OK": threading.Thread(target=play, daemon=True).start()
+            if method == "TEARDOWN": return
+    finally: going.set()
 
 def rtsp_recorder(sk):
     """Uniview-like recorder that only has RTSP: cameras 1, 2 and 10. Answers DESCRIBE, with a Digest login."""
@@ -533,7 +577,7 @@ def start(jpeg):
     udp("second eteq", 1000, lambda sk: eteq(sk, []), "127.0.0.2")   # for the test in core, which may run beside the others: it serves one client
     for name, port, run in (("wifiview", 8032, wifiview(jpeg)), ("depstech", 8030, depstech(jpeg)), ("ne7", 44506, ne7(jpeg)), ("ne3", 8800, ne3(jpeg)), ("earvision", 61501, earvision(jpeg)), ("earvision control", 61500, earvision_control),
                             ("soulear", 10005, soulear), ("soulear video", 10006, soulear_video(jpeg)), ("joyhonest", 20000, joyhonest(jpeg)), ("eteq", 1000, eteq)): udp(name, port, run)
-    for name, port, client in (("borescope", 7060, borescope(jpeg)), ("ambarella", 7878, ambarella), ("bubble", 8096, bubble(jpeg)), ("livestream", 8097, livestream(jpeg)), ("bubble recorder", 8102, bubble(jpeg, 2)), ("rtsp recorder", 8103, rtsp_recorder), ("xmeye recorder", 34568, dvrip), ("reolink recorder", 9001, reolink)): serve_tcp(name, port, client)
+    for name, port, client in (("borescope", 7060, borescope(jpeg)), ("ambarella", 7878, ambarella), ("bubble", 8096, bubble(jpeg)), ("livestream", 8097, livestream(jpeg)), ("bubble recorder", 8102, bubble(jpeg, 2)), ("rtsp recorder", 8103, rtsp_recorder), ("recorder video", 8104, recorder_video), ("xmeye recorder", 34568, dvrip), ("reolink recorder", 9001, reolink)): serve_tcp(name, port, client)
     for name, port, handler in (("doorbird", 8095, doorbird), ("sony", 8098, sony), ("hikvision", 8099, hikvision), ("recorder", 8100, recorder), ("dahua", 8101, dahua)):
         try: threading.Thread(target=ThreadingHTTPServer(("127.0.0.1", port), handler(jpeg)).serve_forever, daemon=True).start()
         except OSError as e: print(name, "sim disabled:", e, flush=True)

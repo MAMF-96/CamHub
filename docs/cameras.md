@@ -28,7 +28,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 
 ## Recorders (DVR, NVR, XVR)
 
-One entry gives one camera per channel. None was ever tried on a real recorder, only against the simulators in `tools/camera-sim`.
+One entry gives one camera per channel. On a real Hikvision DVR the live picture, the motion settings and the disk were seen working. Everything else was only tried against the simulators in `tools/camera-sim`.
 
 | Kind | How the cameras are found | Live view | Stills | Turning |
 |---|---|---|---|---|
@@ -68,7 +68,7 @@ ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (prot
 
 ## The camera page
 
-The live picture stays on top, the camera's battery in the corner above it when the camera tells it. Right below: last photo, listen, shutter, talk and video button. Everything else this camera can do is stacked under that and scrolls: switches and actions as tiles, values one per line, and larger groups (move, SD card, automatic recording, settings) as single lines that fold out with a tap. The button on the picture makes it fill the screen. Sideways the options stand beside the picture. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
+The live picture stays on top, the camera's battery in the corner above it when the camera tells it. Right below: last photo, listen, shutter, talk and video button. Everything else this camera can do is stacked under that and scrolls: switches and actions as tiles, values one per line, and larger groups (move, SD card, automatic recording, settings) as single lines that fold out with a tap. The button on the picture makes it fill the screen. Sideways the options stand beside the picture. For cameras seen only over RTSP or HLS (recorders, go2rtc) photos and videos are taken out of the phone's player: videos up to 1280 pixels wide, about 12 pictures a second, without sound. On PV cameras shutter and video button work the camera itself, onto its card.
 
 ## PPPP, Jieli, XMEye, Reolink, GoPro
 

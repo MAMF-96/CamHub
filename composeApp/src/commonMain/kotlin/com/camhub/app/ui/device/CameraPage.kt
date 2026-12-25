@@ -143,6 +143,7 @@ import com.camhub.app.ui.camera.formatBytesShort
 import com.camhub.app.ui.camera.issueText
 import com.camhub.app.ui.camera.pvBatteryLabel
 import com.camhub.app.ui.camera.rememberCameraFeed
+import com.camhub.app.ui.camera.rememberPlayerFeed
 import com.camhub.app.ui.camera.rememberElapsed
 import com.camhub.app.ui.camera.rememberTalkController
 import com.camhub.app.ui.camera.savePhoto
@@ -219,9 +220,10 @@ private fun Page(
     val feed = rememberCameraFeed(d, muted || talk.talking, maxFps = 30)
     val canListen = (native && d.hasAudio != false) || feed?.audio != null
     val talkIssue = talk.issue
+    val recorder = remember(d.id) { CameraRecorder() }
+    val shown = rememberPlayerFeed(d, recorder.recording)
     LaunchedEffect(talkIssue) { if (talkIssue != null) talk.issueText(arabic)?.let { notice = CaptureNotice(it, isError = true) } }
 
-    val recorder = remember(d.id) { CameraRecorder() }
     // Leaving mid-recording still saves the clip (reported through the app snackbar).
     DisposableEffect(recorder) {
         onDispose {
@@ -267,23 +269,25 @@ private fun Page(
     // Action cameras seen only through the player: the same by way of their own controls.
     val ownPhoto = feed == null && d.isOnline && extras.any { it.key == "photo" }
     val ownRecord = if (feed == null && d.isOnline) extras.firstOrNull { it.key == "record" } as? ExtraControl.Toggle else null
-    val canPhoto = feed != null || ownPhoto || (pvReady && pvState?.recording != true)
-    val canRecord = feed?.canRecord == true || ownRecord != null || pvReady
+    // What the phone itself can save. PV cameras do it on their card.
+    val source = feed ?: shown.takeIf { native && pv == null && d.isOnline }
+    val canPhoto = source != null || ownPhoto || (pvReady && pvState?.recording != true)
+    val canRecord = source?.canRecord == true || ownRecord != null || pvReady
     val recording = recorder.recording || ownRecord?.on == true || (feed == null && pvState?.recording == true)
     fun photo() {
         scope.launch { flash.snapTo(0.7f); flash.animateTo(0f, tween(250)) }
-        val f = feed
-        if (f != null) scope.launch {
+        val f = source
+        if (ownPhoto) ask("The camera took no photo", "لم تلتقط الكاميرا صورة") { extra?.set("photo"); notice = CaptureNotice(t("Photo taken on the camera", "تم التقاط صورة على الكاميرا")) }
+        else if (f != null) scope.launch {
             notice = runCatching { savePhoto(f, name, vm.stampCaptures) }.toNotice(arabic, t("Photo", "الصورة"))
-        } else if (ownPhoto) ask("The camera took no photo", "لم تلتقط الكاميرا صورة") { extra?.set("photo"); notice = CaptureNotice(t("Photo taken on the camera", "تم التقاط صورة على الكاميرا")) }
-        else pv?.let { cam -> pvRun(scope, ::tell, t("Photo taken on the camera's SD card", "تم التقاط صورة على بطاقة الكاميرا")) { cam.takePhoto() } }
+        } else pv?.let { cam -> pvRun(scope, ::tell, t("Photo taken on the camera's SD card", "تم التقاط صورة على بطاقة الكاميرا")) { cam.takePhoto() } }
     }
     fun toggleRecord() {
-        val f = feed
-        if (ownRecord != null) set("record", if (ownRecord.on) 0 else 1)
-        else if (f == null) pv?.let { cam -> pvRun(scope, ::tell) { cam.setRecording(!cam.state.value.recording) } }
+        val f = source
         // stop() runs on captureScope so leaving the screen mid-save can't cancel it half-way.
-        else if (recorder.recording) scope.launch { notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, t("Video", "الفيديو")) }
+        if (recorder.recording) scope.launch { notice = captureScope.async { recorder.stop() }.await().toNotice(arabic, t("Video", "الفيديو")) }
+        else if (ownRecord != null) set("record", if (ownRecord.on) 0 else 1)
+        else if (f == null) pv?.let { cam -> pvRun(scope, ::tell) { cam.setRecording(!cam.state.value.recording) } }
         else recorder.start(f, name, vm.stampCaptures, vm.soundInVideos) { r -> notice = r.toNotice(arabic, t("Video", "الفيديو")) }
     }
     fun openLast() {
@@ -344,8 +348,8 @@ private fun Page(
         CompositionLocalProvider(LocalNightBoost provides boost) {
             val zoomed = Modifier.fillMaxSize().zoomable(d.id)
             val r = replay
-            if (r != null) key(r) { NativeVideoPlayer(r.url, muted, zoomed, onPosition = { replayed = it }) }
-            else if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted)
+            if (r != null) key(r) { NativeVideoPlayer(r.url, muted, zoomed, onPosition = { replayed = it }, feed = shown) }
+            else if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted, playerFeed = shown)
         }
         if (flash.value > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value)))
         // Below the name, which lies on the picture then.
@@ -416,7 +420,7 @@ private fun Page(
             V720(V720Part.DETECTION, Icons.Rounded.NotificationsActive); V720(V720Part.CARD, Icons.Rounded.SdCard); V720(V720Part.TALK, Icons.Rounded.Mic)
             V720(V720Part.LIVE, Lucide.Video); V720(V720Part.NETWORK, Icons.Rounded.Wifi); V720(V720Part.SYSTEM, Icons.Rounded.Tune); V720(V720Part.MORE, Icons.Rounded.MoreHoriz)
         }
-        Group(SETTINGS, t("Settings", "الإعدادات"), Lucide.Settings) { PageSettings(d, native && pv == null, feed?.canRecord == false, vm, arabic) }
+        Group(SETTINGS, t("Settings", "الإعدادات"), Lucide.Settings) { PageSettings(d, source === shown && ownRecord == null && d.hasAudio != false, feed?.canRecord == false, vm, arabic) }
     }
 
     // The shutter in the middle, whatever this camera has beside it.
@@ -587,7 +591,7 @@ private fun extraIcon(c: ExtraControl): ImageVector = when {
 
 /** Name and room, turning off, and what is known about the connection. */
 @Composable
-private fun PageSettings(d: SmartDevice, viewOnly: Boolean, photosOnly: Boolean, vm: CamHubViewModel, arabic: Boolean) {
+private fun PageSettings(d: SmartDevice, silentVideos: Boolean, photosOnly: Boolean, vm: CamHubViewModel, arabic: Boolean) {
     var editing by remember(d.id) { mutableStateOf(false) }
     var turningOff by remember(d.id) { mutableStateOf(false) }
     if (editing) CameraEditDialog(d, arabic, onSave = { n, r -> vm.updateDevice(d.id, n, r); editing = false }, onDismiss = { editing = false })
@@ -605,7 +609,7 @@ private fun PageSettings(d: SmartDevice, viewOnly: Boolean, photosOnly: Boolean,
         d.streamUrl?.let { (if (arabic) "الفيديو: " else "Video: ") + redactCredentials(it) },
         d.snapshotUrl?.let { (if (arabic) "اللقطة: " else "Snapshot: ") + redactCredentials(it) },
         if (photosOnly) (if (arabic) "هذه الكاميرا تعطي لقطات فقط: التقاط الصور متاح، وتسجيل الفيديو غير متاح." else "This camera gives snapshots only: photos work, video recording doesn't.") else null,
-        if (viewOnly) (if (arabic) "بث RTSP/HLS يُعرض فقط: لا صور ولا تسجيل من التطبيق." else "RTSP/HLS streams are view-only: no photos or recording from the app.") else null,
+        if (silentVideos) (if (arabic) "الفيديو المسجل من هذه الكاميرا على الهاتف يُحفظ بلا صوت." else "Videos you record from this camera on the phone have no sound.") else null,
     ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
 }
 
