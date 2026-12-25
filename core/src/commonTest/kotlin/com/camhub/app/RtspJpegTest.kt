@@ -80,7 +80,7 @@ class RtspJpegTest {
         // A long gap: at once, no pile-up, and never far behind.
         assertEquals(20_000, p.due(30 * 3600, 20_000))
         assertEquals(20_040, p.due(31 * 3600, 20_001))
-        assertEquals(20_202, p.due(5, 20_002), "the camera started over")
+        assertEquals(20_102, p.due(5, 20_002), "the camera started over")
         assertTrue((1..200).all { p.due(5 + it * 9000, 20_002L + it) <= 20_502L + it })
         // The camera's clock runs too fast: no jumps.
         val fast = Playout()

@@ -33,6 +33,7 @@ import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -211,6 +212,13 @@ class RawCamerasLiveTest {
             val seen = pictures
             withTimeout(15_000) { while (pictures < seen + 3) delay(50) }
             watch.cancelAndJoin()
+            // A time-lapse ends the picture, and says so; afterwards it comes back.
+            val problem = async { runCatching { mjpegFrames(http, d.streamUrl!!).collect { } }.exceptionOrNull() }
+            delay(1_000)
+            extras(d).set("timelapse", 1)
+            assertTrue("Time-lapse" in withTimeout(15_000) { problem.await() }?.message.orEmpty())
+            extras(d).set("timelapse", 0)
+            withTimeout(15_000) { mjpegFrames(http, d.streamUrl!!).take(3).toList() }
         }
         val said = told("htcre").drop(before)
         assertTrue("stuck" !in said && said.none { it.startsWith("501") }, said.toString())

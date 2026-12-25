@@ -126,7 +126,7 @@ private val HUFFMAN: List<List<Int>> = listOf(
 )
 
 /** When to show pictures that come over Wi-Fi in bunches: a little later, and evenly, as they were taken. */
-internal class Playout(private val aheadMs: Long = 200) {
+internal class Playout(private val aheadMs: Long = 100) {
     private var last = 0
     private var due = 0L
 

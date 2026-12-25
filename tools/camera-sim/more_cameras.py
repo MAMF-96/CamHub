@@ -379,7 +379,8 @@ def re_commands(sk):
         cmd, size, no, _ = struct.unpack("<IIII", exactly(sk, 16)); body = exactly(sk, size - 16)
         said.append(("%d %s" % (cmd, body.hex())).strip()); ok = lambda b=b"": send(1, cmd, no, b"\0" + b); no_ = lambda code: send(1, cmd, no, bytes([code]))
         # A real one does not answer to settings and files while it sends the live picture.
-        if Re.viewing and (cmd in Re.values or cmd - 1 in Re.values or cmd in (401, 402, 404, 405, 408)): said.append("stuck"); continue
+        if Re.viewing and (cmd in Re.values or cmd - 1 in Re.values or cmd in (327, 328, 401, 402, 404, 405, 408)): said.append("stuck"); continue
+        if cmd == 130 and Re.doing == 1: said.append("stuck"); continue
         if cmd == 131: Re.viewing = False
         if cmd == 130: Re.viewing = True
         if cmd == 501:

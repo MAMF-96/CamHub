@@ -217,8 +217,15 @@ internal class HtcRe private constructor(private val host: String, private val l
             // More may follow, as with the previews of a list.
             if (before) delay(1_500)
             before = true
+            // From here on others wait, or a time-lapse would start in between.
             viewing.value = true
+            var begun = false
             try {
+                // Started with its own button, perhaps.
+                try { doing() } catch (_: HtcReRefusal) { }
+                currentCoroutineContext().ensureActive()
+                if (lapse) throw CameraHttpException("Time-lapse is running on the camera: the picture comes back when it is stopped")
+                begun = true
                 var count = 0
                 var since = currentTimeMillis()
                 var slow = 0
@@ -233,11 +240,12 @@ internal class HtcRe private constructor(private val host: String, private val l
                         val holes = lost.getAndUpdate { 0 }
                         slow = if (holes * 8 > count) slow + 2 else if (count * 1_000L / ms < 12) slow + 1 else 0
                         count = 0; since += ms
-                        if (slow > 3 && !small) { small = true; this@channelFlow.launch { runCatchingCancellable { ask(233, byteArrayOf(1)) } } }
+                        // Takes a new start: no more questions than needed while the picture runs.
+                        if (slow > 3 && !small) { small = true; this@channelFlow.launch { quietly { } } }
                     }
                 }
             } finally {
-                withContext(NonCancellable) { runCatching { stopView() }; viewing.value = false }
+                withContext(NonCancellable) { if (begun) runCatching { stopView() }; viewing.value = false }
             }
         }
     }
@@ -305,13 +313,19 @@ internal class HtcRe private constructor(private val host: String, private val l
     suspend fun ready() { try { ask(222, byteArrayOf(2)) } catch (_: HtcReRefusal) { } }
     suspend fun photo() { ask(311, byteArrayOf(0)) }
     suspend fun record(on: Boolean) { if (on) ask(106, byteArrayOf(0)) else ask(107) }
-    suspend fun timelapse(on: Boolean) { ask(if (on) 327 else 328) }
+    /** Never together with the live picture: the camera hangs. */
+    suspend fun timelapse(on: Boolean) = quietly {
+        if (on && firmware >= 7090) try { ask(261, byteArrayOf(2)) } catch (_: HtcReRefusal) { }
+        ask(if (on) 327 else 328)
+        lapse = on
+    }
+    @Volatile private var lapse = false
 
     /** Percent; on a charger the number stands one further on. */
     suspend fun battery(): Int? = ask(231).let { b -> if (b.isNotEmpty() && b.u8(0) == 255) b.getOrNull(1) else b.getOrNull(0) }?.toInt()?.takeIf { it in 0..100 }
 
     /** 0 nothing, 1 time-lapse, 2 recording, 3 playing, 4 working on a picture, 5 time-lapse paused. */
-    suspend fun doing(): Int = ask(201).let { if (it.isEmpty()) 0 else it.u8(0) }
+    suspend fun doing(): Int = ask(201).let { if (it.isEmpty()) 0 else it.u8(0) }.also { lapse = it == 1 || it == 5 }
 
     /** Null = this camera does not have it. */
     suspend fun setting(s: HtcReSetting): Int? = try { ask(s.get).getOrNull(0)?.toInt() } catch (e: HtcReRefusal) { if (e.busy) throw e else null }
