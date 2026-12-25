@@ -65,10 +65,11 @@ class DeviceSmokeTest {
     private fun startsWith(s: String, timeoutMs: Long = 20_000) = find(By.text(Pattern.compile(Pattern.quote(s) + ".*", Pattern.DOTALL)), s, timeoutMs)
 
     /** Live pictures and arriving cameras redraw the screen: what was found may be gone a moment later. */
-    private fun tap(what: () -> UiObject2) {
-        repeat(4) { try { return what().click() } catch (_: StaleObjectException) { Thread.sleep(300) } }
-        what().click()
+    private fun steady(act: () -> Unit) {
+        repeat(9) { try { return act() } catch (_: StaleObjectException) { Thread.sleep(300) } }
+        act()
     }
+    private fun tap(what: () -> UiObject2) = steady { what().click() }
 
     private fun scroll(d: Direction, part: Float) {
         try { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.height() }?.scroll(d, part) } catch (_: StaleObjectException) { }
@@ -84,10 +85,10 @@ class DeviceSmokeTest {
         tap { scrollTo(By.text("Add by hand"), "Add by hand") }
         tap { scrollTo(By.text(kind), kind) }
         text("Save & connect")
-        fun field(i: Int) = device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000)[i]
-        field(0).text = name
-        field(1).text = "10.0.2.2"
-        more.forEach { (i, v) -> field(i).text = v }
+        fun fill(i: Int, v: String) = steady { device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000)[i].text = v }
+        fill(0, name)
+        fill(1, "10.0.2.2")
+        more.forEach { (i, v) -> fill(i, v) }
         screenshot("add_$name")
         check()
         tap { text("Save & connect") }
@@ -299,7 +300,7 @@ class DeviceSmokeTest {
         repeat(3) { scroll(Direction.UP, 0.8f) }
         tap { scrollTo(By.text("Enter password"), "Enter password") }
         text("Connect")
-        device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000).last().text = "cam123"
+        steady { device.wait(Until.findObjects(By.clazz("android.widget.EditText")), 10_000).last().text = "cam123" }
         screenshot("password_only")
         tap { text("Connect") }
         device.wait(Until.gone(By.text("Connect")), 10_000)
