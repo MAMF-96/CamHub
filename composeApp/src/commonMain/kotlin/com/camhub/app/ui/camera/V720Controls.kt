@@ -71,7 +71,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
 
 /** Camera IDs starting with "22" have no phone→camera audio path in the vendor app's device table. */
@@ -175,23 +177,19 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
 
         // ---------------------------------------------------------------- Talk
         if (part == V720Part.TALK) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                HoldToTalkButton(talk, arabic, enabled = ready && micCaptureSupported)
-                Text(
-                    talk.issueText(arabic)
-                        ?: if (!micCaptureSupported) (if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet")
-                        else if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (talk.issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            }
+            Text(
+                talk.issueText(arabic)
+                    ?: if (!micCaptureSupported) (if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet")
+                    else if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
+                style = MaterialTheme.typography.bodySmall,
+                color = if (talk.issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             if (v720MayLackSpeaker(d.v720CameraId())) Text(
                 if (arabic) "قد لا تحتوي كاميرتك (المعرّف يبدأ بـ 22) على مكبّر صوت — التطبيق الرسمي يعطّل التحدث لها."
                 else "Your camera (ID prefix 22) may not have a speaker — official app disables talk for it.",
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            var vol by remember(d.id) { mutableFloatStateOf(info.int("setSpkVol")?.toFloat() ?: 50f) }
+            var vol by remember(d.id, info.int("setSpkVol")) { mutableFloatStateOf(info.int("setSpkVol")?.toFloat() ?: 50f) }
             Text((if (arabic) "مستوى مكبّر الكاميرا (تجريبي): " else "Camera speaker volume (experimental): ") + vol.toInt(), style = MaterialTheme.typography.labelMedium)
             com.camhub.app.ui.components.HomeSlider(vol, { vol = it }, valueRange = 0f..100f, enabled = ready, onValueChangeFinished = { cmd(V720Commands.speakerVolume(vol.toInt())) })
         }
@@ -373,7 +371,7 @@ internal fun PtzPad(arabic: Boolean, enabled: Boolean, onPress: (Int) -> Unit, o
         // Physical directions: the pad must not mirror in RTL.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             Key(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, if (arabic) "يسار" else "Left", V720Commands.PTZ_LEFT)
-            Spacer(Modifier.size(44.dp))
+            Spacer(Modifier.size(48.dp))
             Key(Icons.AutoMirrored.Rounded.KeyboardArrowRight, if (arabic) "يمين" else "Right", V720Commands.PTZ_RIGHT)
         } }
         Key(Icons.Rounded.KeyboardArrowDown, if (arabic) "أسفل" else "Down", V720Commands.PTZ_DOWN)
@@ -384,12 +382,16 @@ internal fun PtzPad(arabic: Boolean, enabled: Boolean, onPress: (Int) -> Unit, o
 @Composable
 internal fun HoldKey(icon: ImageVector, desc: String, enabled: Boolean, onPress: () -> Unit, onRelease: () -> Unit) {
     Surface(
-        Modifier.size(44.dp).pointerInput(enabled, desc) {
+        Modifier.size(48.dp).pointerInput(enabled, desc) {
             if (!enabled) return@pointerInput
-            detectTapGestures(onPress = { onPress(); try { tryAwaitRelease() } finally { onRelease() } })
+            detectTapGestures(onPress = {
+                // A finger that starts here to scroll the page must not move the camera; a short tap is a nudge.
+                val tapped = withTimeoutOrNull(120) { tryAwaitRelease() }
+                if (tapped != false) { onPress(); try { if (tapped == true) delay(150) else tryAwaitRelease() } finally { onRelease() } }
+            })
         },
         shape = RoundedCornerShape(12.dp), color = if (enabled) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
-    ) { androidx.compose.foundation.layout.Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Icon(icon, desc) } }
+    ) { androidx.compose.foundation.layout.Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(icon, desc) } }
 }
 
 /** Scans for routers (`211`), then asks for the password and sends `204 {s,p}` after a confirmation. */

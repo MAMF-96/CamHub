@@ -9,15 +9,12 @@ import com.camhub.app.media.MediaItem
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.key
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -27,13 +24,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -41,16 +38,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.Flip
 import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.PowerSettingsNew
-import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Tune
@@ -79,6 +73,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -132,6 +129,7 @@ import com.camhub.app.ui.camera.toNotice
 import com.camhub.app.ui.camera.zoomable
 import com.camhub.app.ui.cameras.SystemBackHandler
 import com.camhub.app.ui.components.FilledTonalButton
+import com.camhub.app.ui.components.SwitchRow
 import com.camhub.app.ui.strings.LocalStrings
 import com.camhub.app.ui.theme.CamHubTheme
 import com.camhub.app.ui.theme.HomeColors
@@ -140,13 +138,14 @@ import com.camhub.app.ui.theme.Lucide
 import com.camhub.app.ui.theme.glassStyle
 import com.camhub.app.ui.theme.mono
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 
 /**
- * One camera, laid out like a phone's camera app and black in both themes: picture, round shutter, video button and last photo.
- * Where a phone has its modes there is a strip of what this very camera can do. Full page on phones ([backArrow]), side panel
- * on wide screens; [onFullscreen] switches that panel to the whole window and back.
+ * One camera, black in both themes: the live picture stays on top with photo, video, sound and talk right below it; everything
+ * else this very camera can do is stacked under that, ready to use. Full page on phones ([backArrow]), side panel on wide
+ * screens, where [onFullscreen] switches the panel to the whole window and back.
  */
 @Composable
 fun CameraPage(
@@ -160,14 +159,6 @@ fun CameraPage(
     }
 }
 
-/** An entry of the strip: does something at once ([act]) or opens a [panel] over the picture. */
-private class Option(
-    val key: String, val icon: ImageVector, val label: String, val on: Boolean = false, val enabled: Boolean = true,
-    val act: (() -> Unit)? = null, val panel: (@Composable () -> Unit)? = null,
-)
-
-private const val SETTINGS = "settings"
-
 @Composable
 private fun Page(
     d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onClose: () -> Unit, modifier: Modifier,
@@ -177,7 +168,12 @@ private fun Page(
     var muted by remember(d.id) { mutableStateOf(true) }
     var boost by remember(d.id) { mutableStateOf(false) }
     var notice by remember(d.id) { mutableStateOf<CaptureNotice?>(null) }
-    var open by remember(d.id) { mutableStateOf<String?>(null) }
+    var localFull by remember(d.id) { mutableStateOf(false) }
+    val full = if (onFullscreen != null) fullscreen else localFull
+    fun toggleFull() { if (onFullscreen != null) onFullscreen() else localFull = !localFull }
+    var busy by remember(d.id) { mutableStateOf(emptySet<String>()) }
+    var sure by remember(d.id) { mutableStateOf<ExtraControl.Action?>(null) }
+    val scroll = key(d.id) { rememberScrollState() }
     var files by remember(d.id) { mutableStateOf<CameraFiles?>(null) }
     var newest by remember(d.id) { mutableStateOf<MediaItem?>(null) }
     var last by remember(d.id) { mutableStateOf<ImageBitmap?>(null) }
@@ -227,7 +223,11 @@ private fun Page(
     fun ask(en: String, ar: String, block: suspend () -> Unit) {
         scope.launch { runCatchingCancellable { block() }.onFailure { notice = CaptureNotice(t(en, ar) + ": " + (it.message ?: ""), isError = true) } }
     }
-    fun set(key: String, value: Int = 1) { extra?.let { e -> ask("Camera didn't change the setting", "لم تغيّر الكاميرا الإعداد") { e.set(key, value) } } }
+    fun set(key: String, value: Int = 1) {
+        val e = extra ?: return
+        busy += key
+        ask("Camera didn't change the setting", "لم تغيّر الكاميرا الإعداد") { try { e.set(key, value) } finally { busy -= key } }
+    }
     LaunchedEffect(extra) { extra?.let { e -> ask("Couldn't read the camera's settings", "تعذّرت قراءة إعدادات الكاميرا") { e.refresh() } } }
 
     // ---- shutter: PV cameras take the picture themselves, onto their card
@@ -262,94 +262,120 @@ private fun Page(
         else if (!MediaLibrary.canOpen || !MediaLibrary.open(item)) notice = CaptureNotice(t("No app on this phone opens ", "لا تطبيق على هذا الهاتف يفتح ") + item.name, isError = true)
     }
 
-    // ---- the strip
-    val options = buildList {
-        if (canListen) add(Option("sound", if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) t("Listen", "استماع") else t("Mute", "كتم"), on = !muted, act = { muted = !muted }))
-        if (v720) add(Option("night", Lucide.Moon, t("Night", "ليلي"), on = boost || d.irLedOn == true, panel = {
-            V720DayNight(d, vm, arabic)
-            FilledTonalButton(onClick = { boost = !boost }) { Text(if (boost) t("Boost off", "إيقاف التفتيح") else t("Night boost", "تفتيح ليلي")) }
-        }))
-        fun v720(part: V720Part, icon: ImageVector) = add(Option("v720" + part.name, icon, t(part.label, part.labelAr), panel = { V720Controls(d, vm, arabic, talk, part, onNotice = ::tell) }))
-        if (v720) v720(V720Part.TALK, Icons.Rounded.Mic)
-        if (speaker != null) add(Option("talk", Icons.Rounded.Mic, t("Talk", "تحدث"), on = talk.talking, panel = { HoldToTalkButton(talk, arabic, enabled = d.isOnline && micCaptureSupported) }))
-        if (v720 && v720Info?.hasPtz == true) v720(V720Part.MOVE, Icons.Rounded.OpenWith)
-        if (ptz != null) add(Option("move", Icons.Rounded.OpenWith, t("Move", "تحريك"), panel = { PtzControls(d.id, d.isOnline, arabic, onNotice = ::tell) }))
-        extras.forEach { c ->
-            val label = if (arabic) c.labelAr else c.label
-            when (c) {
-                is ExtraControl.Toggle -> add(Option("x" + c.key, extraIcon(c), label, on = c.on, enabled = d.isOnline, act = { set(c.key, if (c.on) 0 else 1) }))
-                is ExtraControl.Action -> add(Option("x" + c.key, extraIcon(c), label, enabled = d.isOnline, act = { set(c.key) }))
-                else -> add(Option("x" + c.key, extraIcon(c), label, panel = { ExtraControlRow(c, d.isOnline, arabic, ::set) }))
-            }
-        }
-        if (v720) { v720(V720Part.IMAGE, Lucide.Image); v720(V720Part.CARD, Icons.Rounded.SdCard); v720(V720Part.DETECTION, Icons.Rounded.NotificationsActive) }
-        pv?.let { cam ->
-            add(Option("card", Icons.Rounded.SdCard, t("SD card", "بطاقة SD"), enabled = d.isOnline && pvState?.connected == true, act = { files = cam }))
-            add(Option("pv", Icons.Rounded.Tune, t("Camera", "الكاميرا"), panel = { PvControls(d, cam, arabic, onNotice = ::tell) }))
-        }
-        card?.let { c -> add(Option("card", Icons.Rounded.SdCard, t("SD card", "بطاقة SD"), enabled = d.isOnline, act = { files = c })) }
-        if (!v720) add(Option("boost", Lucide.Moon, t("Night boost", "تفتيح ليلي"), on = boost, act = { boost = !boost }))
-        add(Option("rotate", Icons.Rounded.Rotate90DegreesCw, t("Rotate", "تدوير"), on = d.look.turn != 0, act = { vm.setLook(d.id, d.look.turned()) }))
-        add(Option("mirror", Icons.Rounded.Flip, t("Mirror", "مرآة"), on = d.look.mirror, act = { vm.setLook(d.id, d.look.copy(mirror = !d.look.mirror)) }))
-        add(Option("auto", Icons.Rounded.NotificationsActive, t("Automatic", "تلقائي"), panel = { WatchControls(d, vm, arabic, onNotice = ::tell) }))
-        if (v720) { v720(V720Part.LIVE, Lucide.Video); v720(V720Part.NETWORK, Icons.Rounded.Wifi); v720(V720Part.SYSTEM, Icons.Rounded.Tune); v720(V720Part.MORE, Icons.Rounded.MoreHoriz) }
-    }
-    val settings = Option(SETTINGS, Lucide.Settings, t("Settings", "الإعدادات"), panel = { PageSettings(d, native && pv == null, feed?.canRecord == false, vm, arabic) })
-    // An option may go while its panel is open (camera offline, no longer turning).
-    val shown = (options + settings).firstOrNull { it.key == open && it.panel != null }
-    SystemBackHandler { if (shown != null) open = null else onClose() }
+    SystemBackHandler { if (full) toggleFull() else onClose() }
 
+    // A quick drop mends itself: only what lasts is worth a word over a good picture.
+    val error = feed?.error
+    var problem by remember(feed) { mutableStateOf<String?>(null) }
+    LaunchedEffect(error) { problem = null; if (error != null) { delay(3_000); problem = error } }
+
+    sure?.let { c ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { sure = null },
+            title = { Text((if (arabic) c.labelAr else c.label) + t("?", "؟")) },
+            confirmButton = { com.camhub.app.ui.components.TextButton(onClick = { sure = null; set(c.key) }) { Text(if (arabic) c.labelAr else c.label) } },
+            dismissButton = { com.camhub.app.ui.components.TextButton(onClick = { sure = null }) { Text(t("Cancel", "إلغاء")) } },
+        )
+    }
     files?.let { PvSdCardDialog(it, name, arabic, onDismiss = { files = null }, onNotice = ::tell) }
 
     @Composable
     fun Top() = Row(Modifier.fillMaxWidth().padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = onClose) { Icon(if (backArrow) Lucide.ArrowLeft else Lucide.X, if (backArrow) t("Back", "رجوع") else LocalStrings.current.close) }
+        IconButton(onClick = { if (full) toggleFull() else onClose() }) { Icon(if (backArrow) Lucide.ArrowLeft else Lucide.X, if (backArrow) t("Back", "رجوع") else LocalStrings.current.close) }
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (!d.isOnline) Text(LocalStrings.current.offline, fontSize = 11.sp, color = HomeColors.Coral)
         }
-        if (onFullscreen != null) IconButton(onClick = onFullscreen) {
-            Icon(if (fullscreen) Icons.Rounded.FullscreenExit else Lucide.Maximize, if (fullscreen) t("Exit fullscreen", "إغلاق ملء الشاشة") else t("Fullscreen", "ملء الشاشة"), Modifier.size(20.dp))
-        }
-        IconButton(onClick = { open = if (open == SETTINGS) null else SETTINGS }) {
-            Icon(Lucide.Settings, t("Camera settings", "إعدادات الكاميرا"), Modifier.size(20.dp), tint = if (open == SETTINGS) HomeColors.Amber else Color.White)
+        IconButton(onClick = { if (full) toggleFull(); scope.launch { scroll.scrollTo(scroll.maxValue) } }) {
+            Icon(Lucide.Settings, t("Camera settings", "إعدادات الكاميرا"), Modifier.size(20.dp))
         }
         BatteryBadge(d, pvState, arabic)
+    }
+
+    @Composable
+    fun StatusCard() {
+        if (d.isOnline) return
+        val why = health as? IntegrationHealth.Failed
+        // Those two try again by themselves all the time.
+        val button = pv == null && !v720
+        if (why == null && !button) return
+        com.camhub.app.ui.components.GlassPanel(Modifier.fillMaxWidth(), strong = true) {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (why != null) Text(redactCredentials(why.message), Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodyMedium)
+                if (button) FilledTonalButton(onClick = { vm.reconnect(d.id) }, enabled = why != null) { Text(if (why != null) t("Reconnect", "إعادة الاتصال") else t("Connecting…", "جارٍ الاتصال…")) }
+            }
+        }
     }
 
     @Composable
     fun Picture(modifier: Modifier) = Box(modifier) {
         CompositionLocalProvider(LocalNightBoost provides boost) {
             val zoomed = Modifier.fillMaxSize().zoomable(d.id)
-            if (feed != null) CameraFeedView(feed, zoomed) else CameraView(d, zoomed, muted = muted)
+            if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted)
         }
         if (flash.value > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value)))
-        RecordingBadge(recorder, arabic, Modifier.align(Alignment.TopCenter).padding(10.dp))
+        // Below the name, which lies on the picture then.
+        val badge = Modifier.align(Alignment.TopCenter).padding(top = if (full) 66.dp else 10.dp)
+        RecordingBadge(recorder, arabic, badge)
         if (feed == null && pvState?.recording == true) Text(
-            "● REC " + pvElapsed(pvState), Modifier.align(Alignment.TopCenter).padding(10.dp).clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
+            "● REC " + pvElapsed(pvState), badge.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
         )
-        Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!d.isOnline) Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                val why = health as? IntegrationHealth.Failed
-                if (why != null) Text(redactCredentials(why.message), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), maxLines = 6, overflow = TextOverflow.Ellipsis)
-                // Those two try again by themselves all the time.
-                if (pv == null && !v720) FilledTonalButton(onClick = { vm.reconnect(d.id) }, enabled = why != null) { Text(if (why != null) t("Reconnect", "إعادة الاتصال") else t("Connecting…", "جارٍ الاتصال…")) }
+        // Clear of the button beside it.
+        Column(Modifier.align(Alignment.BottomCenter).widthIn(max = 560.dp).padding(start = 8.dp, end = 56.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (full) StatusCard()
+            if (feed?.frame != null) problem?.let {
+                Text(it, Modifier.clip(RoundedCornerShape(8.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(8.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
             }
             CaptureNoticeBar(notice, arabic, onDismiss = { notice = null }, Modifier.fillMaxWidth())
-            if (shown != null) key(shown.key) { OptionPanel(shown, arabic) { open = null } }
+        }
+        IconButton(onClick = ::toggleFull, Modifier.align(Alignment.BottomEnd).padding(4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f))) {
+            Icon(if (full) Icons.Rounded.FullscreenExit else Lucide.Maximize, if (full) t("Exit fullscreen", "إغلاق ملء الشاشة") else t("Fullscreen", "ملء الشاشة"), Modifier.size(20.dp))
         }
     }
 
     @Composable
-    fun Strip() = Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        options.forEach { o -> StripEntry(o, selected = o.on || o.key == shown?.key) { if (o.act != null) o.act.invoke() else open = if (open == o.key) null else o.key } }
+    fun Options() {
+        StatusCard()
+        fun act(c: ExtraControl.Action) { if (c.key == "reboot" || c.key == "sleep") sure = c else set(c.key) }
+        @Composable
+        fun V720(part: V720Part, icon: ImageVector) = Section(t(part.label, part.labelAr), icon) { V720Controls(d, vm, arabic, talk, part, onNotice = ::tell) }
+
+        if (ptz != null) Section(t("Move", "تحريك"), Icons.Rounded.OpenWith) { PtzControls(d.id, d.isOnline, arabic, onNotice = ::tell) }
+        if (v720 && v720Info?.hasPtz == true) V720(V720Part.MOVE, Icons.Rounded.OpenWith)
+        if (v720) Section(t("Night", "ليلي"), Lucide.Moon) { V720DayNight(d, vm, arabic) }
+        // The big buttons do these two already.
+        val own = extras.filterNot { it.key == "photo" && ownPhoto || it.key == "record" && ownRecord != null }
+        if (own.isNotEmpty()) Section(t("Camera options", "خيارات الكاميرا"), Icons.Rounded.Tune) {
+            val actions = own.filterIsInstance<ExtraControl.Action>()
+            if (actions.isNotEmpty()) Buttons { actions.forEach { c ->
+                FilledTonalButton(onClick = { act(c) }, enabled = d.isOnline && c.key !in busy) { Text(if (arabic) c.labelAr else c.label) }
+            } }
+            own.forEach { c -> if (c !is ExtraControl.Action) key(c.key) { ExtraControlRow(c, d.isOnline, c.key in busy, arabic, ::set) } }
+        }
+        Section(t("Picture", "الصورة"), Lucide.Image) {
+            SwitchRow(t("Night boost", "تفتيح ليلي"), t("Brightens a dark picture.", "يفتّح الصورة المظلمة."), boost) { boost = it }
+            SwitchRow(t("Mirror", "مرآة"), t("Swaps left and right.", "يبدّل اليمين واليسار."), d.look.mirror) { vm.setLook(d.id, d.look.copy(mirror = it)) }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalButton(onClick = { vm.setLook(d.id, d.look.turned()) }) {
+                    Icon(Icons.Rounded.Rotate90DegreesCw, null, Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t("Rotate", "تدوير"))
+                }
+                Text("${d.look.turn}°", style = MaterialTheme.typography.bodyMedium)
+            }
+            Text(t("Done by this app, not by the camera.", "يقوم بها هذا التطبيق وليس الكاميرا."), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (v720) V720(V720Part.IMAGE, Icons.Rounded.HighQuality)
+        Section(t("Automatic", "تلقائي"), Icons.Rounded.NotificationsActive) { WatchControls(d, vm, arabic, onNotice = ::tell) }
+        if (v720) { V720(V720Part.DETECTION, Icons.Rounded.NotificationsActive); V720(V720Part.CARD, Icons.Rounded.SdCard) }
+        (pv ?: card)?.let { c -> Section(t("SD card", "بطاقة SD"), Icons.Rounded.SdCard) {
+            FilledTonalButton(onClick = { files = c }, enabled = d.isOnline && (pv == null || pvState?.connected == true)) { Text(t("Show files", "عرض الملفات")) }
+        } }
+        pv?.let { cam -> Section(t("Camera", "الكاميرا"), Icons.Rounded.Tune) { PvControls(d, cam, arabic, onNotice = ::tell) } }
+        if (v720) { V720(V720Part.TALK, Icons.Rounded.Mic); V720(V720Part.LIVE, Lucide.Video); V720(V720Part.NETWORK, Icons.Rounded.Wifi); V720(V720Part.SYSTEM, Icons.Rounded.Tune); V720(V720Part.MORE, Icons.Rounded.MoreHoriz) }
+        Section(t("Settings", "الإعدادات"), Lucide.Settings) { PageSettings(d, native && pv == null, feed?.canRecord == false, vm, arabic) }
     }
 
-    // Phones keep these three at the same place: last photo, shutter, video.
+    // The shutter in the middle, whatever this camera has beside it.
     val lastPhoto = @Composable {
         Box(
             Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = 0.14f)).clickable(onClickLabel = t("Last photo", "آخر صورة"), onClick = ::openLast)
@@ -359,10 +385,10 @@ private fun Page(
     }
     val shutter = @Composable {
         Box(
-            Modifier.size(72.dp).clip(CircleShape).border(4.dp, Color.White.copy(alpha = if (canPhoto) 1f else 0.3f), CircleShape)
+            Modifier.size(64.dp).clip(CircleShape).border(3.dp, Color.White.copy(alpha = if (canPhoto) 1f else 0.3f), CircleShape)
                 .clickable(enabled = canPhoto, role = Role.Button, onClick = ::photo).semantics { contentDescription = t("Photo", "صورة") },
             contentAlignment = Alignment.Center,
-        ) { Box(Modifier.size(58.dp).clip(CircleShape).background(Color.White.copy(alpha = if (canPhoto) 1f else 0.3f))) }
+        ) { Box(Modifier.size(52.dp).clip(CircleShape).background(Color.White.copy(alpha = if (canPhoto) 1f else 0.3f))) }
     }
     val video = @Composable {
         val able = (canRecord || recording) && !recorder.saving
@@ -373,52 +399,64 @@ private fun Page(
         ) { Box(Modifier.size(if (recording) 18.dp else 22.dp).clip(if (recording) RoundedCornerShape(4.dp) else CircleShape).background(HomeColors.Coral.copy(alpha = if (able) 1f else 0.3f))) }
     }
 
+    val sound = @Composable {
+        if (canListen) IconButton(onClick = { muted = !muted }, Modifier.size(48.dp).clip(CircleShape).background(Color.White.copy(alpha = if (muted) 0.14f else 0.32f))) {
+            Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) t("Listen", "استماع") else t("Mute", "كتم"), Modifier.size(22.dp))
+        }
+    }
+    val speak = @Composable { if (v720 || speaker != null) HoldToTalkButton(talk, arabic, Modifier.sizeIn(48.dp, 48.dp), enabled = d.isOnline && micCaptureSupported, compact = true) }
+    val actions = listOf(lastPhoto, sound, shutter, speak, video)
+    @Composable
+    fun ActionRow() = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        actions.forEach { Box(Modifier.weight(1f), contentAlignment = Alignment.Center) { it() } }
+    }
+
     // Moved, not made anew, when the phone turns: a player, the zoom and an open dialog live in it.
     val draw = rememberUpdatedState<@Composable (Modifier) -> Unit> { m -> Picture(m) }
     val picture = remember { movableContentOf<Modifier> { m -> draw.value(m) } }
+    val list = rememberUpdatedState<@Composable (Modifier) -> Unit> { m ->
+        // All of it at once, not lazy: scrolling must never take away a key that is held.
+        Column(m.verticalScroll(scroll).padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) { Options() }
+    }
+    val options = remember { movableContentOf<Modifier> { m -> list.value(m) } }
     BoxWithConstraints(modifier.fillMaxSize().background(Color.Black)) {
-        if (maxWidth > maxHeight) Row(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).fillMaxHeight()) { Top(); picture(Modifier.fillMaxWidth().weight(1f)); Strip() }
-            Column(Modifier.width(104.dp).fillMaxHeight().padding(vertical = 24.dp), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) { video(); shutter(); lastPhoto() }
-        } else Column(Modifier.fillMaxSize()) {
-            Top()
-            picture(Modifier.fillMaxWidth().weight(1f))
-            Strip()
-            Row(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 20.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) { lastPhoto(); shutter(); video() }
+        val wide = maxWidth > maxHeight
+        when {
+            full -> {
+                picture(Modifier.fillMaxSize().padding(end = if (wide) 80.dp else 0.dp, bottom = if (wide) 0.dp else 84.dp))
+                Box(Modifier.fillMaxWidth().background(Color.Black.copy(alpha = 0.35f))) { Top() }
+                if (wide) Column(Modifier.align(Alignment.CenterEnd).width(80.dp).fillMaxHeight().padding(top = 56.dp, bottom = 8.dp), verticalArrangement = Arrangement.SpaceEvenly, horizontalAlignment = Alignment.CenterHorizontally) { actions.asReversed().forEach { it() } }
+                else Box(Modifier.align(Alignment.BottomCenter)) { ActionRow() }
+            }
+            wide -> Row(Modifier.fillMaxSize()) {
+                Column(Modifier.weight(1f).fillMaxHeight()) { Top(); picture(Modifier.fillMaxWidth().weight(1f)); ActionRow() }
+                options(Modifier.width(minOf(this@BoxWithConstraints.maxWidth * 0.45f, 400.dp)).fillMaxHeight())
+            }
+            else -> Column(Modifier.fillMaxSize()) {
+                Top()
+                picture(Modifier.fillMaxWidth().height(minOf(this@BoxWithConstraints.maxWidth * 9 / 16, this@BoxWithConstraints.maxHeight * 0.4f)))
+                ActionRow()
+                options(Modifier.fillMaxWidth().weight(1f))
+            }
         }
     }
 }
 
+/** One group of options, open and ready to use. */
 @Composable
-private fun StripEntry(o: Option, selected: Boolean, onClick: () -> Unit) {
-    val color = (if (selected) HomeColors.Amber else Color.White).copy(alpha = if (o.enabled) 1f else 0.35f)
-    Column(
-        Modifier.widthIn(min = 64.dp, max = 120.dp).clip(RoundedCornerShape(12.dp)).selectable(selected, enabled = o.enabled, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Icon(o.icon, null, Modifier.size(20.dp), tint = color)
-        Text(o.label, color = color, fontSize = 12.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-/** Small controls over the lower part of the picture. */
-@Composable
-private fun OptionPanel(o: Option, arabic: Boolean, onClose: () -> Unit) {
-    // Nothing behind it reacts: the picture zooms on double taps.
-    Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Color.Black.copy(alpha = 0.78f)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-            .pointerInput(Unit) { detectTapGestures { } },
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(o.label, Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            IconButton(onClick = onClose) { Icon(Lucide.X, if (arabic) "إغلاق" else "Close", Modifier.size(18.dp)) }
+private fun Section(title: String, icon: ImageVector, content: @Composable () -> Unit) =
+    com.camhub.app.ui.components.GlassPanel(Modifier.fillMaxWidth(), strong = true) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            com.camhub.app.ui.components.CardTitle(title, Modifier.semantics { heading() }, icon)
+            content()
         }
-        Column(
-            Modifier.fillMaxWidth().heightIn(max = 320.dp).verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) { o.panel?.invoke() }
     }
-}
+
+/** Next to each other as far as there is room. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun Buttons(content: @Composable () -> Unit) =
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) { content() }
 
 /** What the camera says about its battery; mains cameras say nothing and show nothing. */
 @Composable
@@ -437,18 +475,6 @@ private fun BatteryBadge(d: SmartDevice, pv: PvState?, arabic: Boolean) {
     }
 }
 
-private fun extraIcon(c: ExtraControl): ImageVector = when {
-    c.key == "record" -> Lucide.CircleDot
-    c.key == "photo" -> Lucide.Camera
-    c.key == "sleep" -> Icons.Rounded.PowerSettingsNew
-    c.key == "reboot" -> Icons.Rounded.RestartAlt
-    c.key == "locate" -> Icons.AutoMirrored.Rounded.VolumeUp
-    c.key == "ir" || "night" in c.key -> Lucide.Moon
-    c.key == "quality" || c.key == "framesize" -> Icons.Rounded.HighQuality
-    listOf("light", "led", "torch", "white").any { it in c.key } -> Icons.Rounded.Lightbulb
-    else -> Icons.Rounded.Tune
-}
-
 /** Name and room, turning off, and what is known about the connection. */
 @Composable
 private fun PageSettings(d: SmartDevice, viewOnly: Boolean, photosOnly: Boolean, vm: CamHubViewModel, arabic: Boolean) {
@@ -456,7 +482,7 @@ private fun PageSettings(d: SmartDevice, viewOnly: Boolean, photosOnly: Boolean,
     var turningOff by remember(d.id) { mutableStateOf(false) }
     if (editing) CameraEditDialog(d, arabic, onSave = { n, r -> vm.updateDevice(d.id, n, r); editing = false }, onDismiss = { editing = false })
     if (turningOff) TurnOffDialog(d, vm, arabic) { turningOff = false }
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Buttons {
         FilledTonalButton(onClick = { editing = true }) {
             Icon(Lucide.Pencil, null, Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)); Text(if (arabic) "الاسم والغرفة" else "Name & room")
         }
@@ -568,7 +594,7 @@ private fun PvControls(d: SmartDevice, cam: PvCamera, arabic: Boolean, onNotice:
             if (caps.led) androidx.compose.material3.FilterChip(selected = st.ledOn == true, enabled = ready, onClick = { pvRun(scope, onNotice) { cam.setLed(st.ledOn != true) } },
                 label = { Text(if (arabic) "ضوء الحالة (LED)" else "Status LED") })
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Buttons {
             Text(if (arabic) "الدقة" else "Resolution", style = MaterialTheme.typography.labelMedium)
             caps.resolutions.forEachIndexed { i, label ->
                 androidx.compose.material3.FilterChip(selected = s.resolution == i, enabled = ready && !st.recording,
@@ -576,7 +602,7 @@ private fun PvControls(d: SmartDevice, cam: PvCamera, arabic: Boolean, onNotice:
             }
         }
         val fpsOptions = caps.fpsOptions(s.resolution)
-        if (fpsOptions.size > 1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (fpsOptions.size > 1) Buttons {
             Text(if (arabic) "الإطارات" else "Frame rate", style = MaterialTheme.typography.labelMedium)
             fpsOptions.forEachIndexed { i, label ->
                 androidx.compose.material3.FilterChip(selected = s.fps == i, enabled = ready && !st.recording,

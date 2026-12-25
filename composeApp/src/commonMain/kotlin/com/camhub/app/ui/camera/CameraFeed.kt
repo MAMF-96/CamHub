@@ -119,6 +119,6 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
 
 /** Draws a [CameraFeed]: picture, spinner until the first frame, or the error. */
 @Composable
-fun CameraFeedView(feed: CameraFeed, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit) {
-    CompositionLocalProvider(LocalPictureLook provides feed.look) { FrameBox(feed.frame, feed.error, modifier, contentScale) }
+fun CameraFeedView(feed: CameraFeed, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Fit, quiet: Boolean = false) {
+    CompositionLocalProvider(LocalPictureLook provides feed.look) { FrameBox(feed.frame, feed.error, modifier, contentScale, quiet) }
 }

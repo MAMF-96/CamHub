@@ -120,12 +120,12 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
             if (arabic) "بحث تلقائي عن الكاميرات" else "Scan for cameras automatically",
             if (arabic) "يبحث عند فتح التطبيق وعند تغيّر شبكة Wi-Fi وبشكل دوري، ويستثني الكاميرات المضافة والمتجاهلة."
             else "On app start, when the Wi-Fi network changes, and periodically. Cameras you added or dismissed are skipped.",
-            cfg.autoScan, vm::setCameraAutoScan,
+            cfg.autoScan, onChange = vm::setCameraAutoScan,
         )
         SwitchRow(
             if (arabic) "اتصال تلقائي بالكاميرات الجديدة" else "Connect new cameras automatically",
             if (arabic) "تُضاف كل كاميرا يعثر عليها البحث دون سؤال. الكاميرات التي أزلتها لا تعود إلا بـ«إضافة كاميرا»." else "Every camera a scan finds is added without asking. Ones you removed only come back with “Add camera”.",
-            cfg.autoConnect, vm::setCameraAutoConnect,
+            cfg.autoConnect, onChange = vm::setCameraAutoConnect,
         )
         if (cfg.autoScan) {
             Text(if (arabic) "الفاصل الزمني" else "Scan every", style = MaterialTheme.typography.labelLarge)
@@ -137,7 +137,7 @@ private fun CameraDiscoverySection(vm: CamHubViewModel, arabic: Boolean) {
         SwitchRow(
             if (arabic) "إشعار عند العثور على كاميرا جديدة" else "Notify me about new cameras",
             if (arabic) "إشعار من النظام لكل كاميرا جديدة تظهر لأول مرة." else "A system notification the first time a camera shows up.",
-            cfg.notifications, vm::setCameraNotifications,
+            cfg.notifications, onChange = vm::setCameraNotifications,
         )
         Text(
             if (arabic) "يعمل البحث فقط أثناء تشغيل CamHub، لذا لن تصلك إشعارات عن كاميرات جديدة والتطبيق مغلق."

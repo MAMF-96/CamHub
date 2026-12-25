@@ -45,7 +45,9 @@ class DeviceSmokeTest {
     /** The test film has coloured bars: a decoder that got the size wrong shows one colour. */
     private fun colourful() {
         val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()!!
-        val row = (0 until shot.width step 10).map { shot.getPixel(it, shot.height * 42 / 100) }
+        // The middle of the picture, which is as wide as the screen and 16:9.
+        val y = desc("Back").visibleBounds.bottom + shot.width * 9 / 32
+        val row = (0 until shot.width step 10).map { shot.getPixel(it, y) }
         assertTrue(row.distinctBy { (it shr 6) and 0x030303 }.size >= 5, "the picture has its colours")
     }
 
@@ -102,17 +104,12 @@ class DeviceSmokeTest {
     /** Only the app's own: the phone's navigation bar has a "Back" too. */
     private fun desc(s: String, timeoutMs: Long = 20_000) = find(By.desc(s).pkg(context.packageName), s, timeoutMs)
 
-    /** An entry of the camera page's strip, which scrolls sideways. */
+    /** Something in the list below the picture; tapping a title there does nothing. */
     private fun option(name: String) {
         desc("Photo")
-        for (d in listOf(Direction.RIGHT, Direction.LEFT)) repeat(8) {
-            device.findObject(By.text(name))?.let { tap { text(name) }; return }
-            try { device.findObjects(By.scrollable(true)).maxByOrNull { it.visibleBounds.bottom }?.scroll(d, 0.6f) } catch (_: StaleObjectException) { }
-        }
-        text(name, 1_000)
+        tap { scrollTo(By.text(name), name) }
     }
 
-    private fun closePanel() = tap { desc("Close") }
     private fun back() = tap { desc("Back") }
 
     /** Only works with a real picture on the screen: "no picture yet" fails the photo. */
@@ -171,7 +168,6 @@ class DeviceSmokeTest {
         option("Move")
         tap { scrollTo(By.text("Door"), "saved position") }
         screenshot("pan_tilt")
-        closePanel()
         option("Automatic")
         tap { scrollTo(By.text("Motion alerts"), "Motion alerts") }
         tap { scrollTo(By.text("Time-lapse"), "Time-lapse") }
@@ -216,6 +212,11 @@ class DeviceSmokeTest {
         record("ip_recorded")
         option("Night boost")
         screenshot("night_boost")
+        tap { desc("Fullscreen") }
+        desc("Exit fullscreen")
+        screenshot("fullscreen")
+        back()
+        desc("Fullscreen")
         back()
         watchesInTheBackground()
 
@@ -233,16 +234,15 @@ class DeviceSmokeTest {
         desc("Camera battery 88%")
         screenshot("v720_camera")
         option("Night")
-        tap { text("Night IR") }
-        tap { text("Day (color)") }
+        tap { scrollTo(By.text("Night IR"), "Night IR") }
+        tap { scrollTo(By.text("Day (color)"), "Day (color)") }
         screenshot("v720_night")
-        closePanel()
         option("Image")
         scrollTo(By.text("Flip image"), "Flip image")
         screenshot("v720_image")
         tap { desc("Camera settings") }
-        tap { text("Turn off") }
-        text("Power off")
+        tap { scrollTo(By.text("Turn off"), "Turn off") }
+        text("Stop in app")
         screenshot("v720_turn_off")
         tap { text("Cancel") }
         back()
@@ -257,12 +257,12 @@ class DeviceSmokeTest {
         addCamera("Z-IoT camera (AP)", "Mini") { text("Join camera Wi-Fi") }
         tap { scrollTo(By.text("Mini"), "Mini") }
         photo("ziot_camera")
-        option("Listen")
+        tap { desc("Listen") }
         repeat(2) { option("Rotate") }
         record("ziot_turned_with_sound")
         // Off in the app, and on again with the switch.
         tap { desc("Camera settings") }
-        tap { text("Turn off") }
+        tap { scrollTo(By.text("Turn off"), "Turn off") }
         text("Stop in app")
         screenshot("turn_off")
         tap { text("Stop in app") }

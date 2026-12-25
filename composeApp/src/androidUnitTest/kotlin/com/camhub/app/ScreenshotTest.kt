@@ -47,6 +47,34 @@ class ScreenshotTest {
     @Test fun phoneEnglishLight() = shots("phone_en_light", 412, 892, arabic = false, dark = false)
     @Test fun phoneArabicEmpty() = shots("phone_ar_empty", 412, 892, arabic = true, cameras = false)
 
+    /** With tools/camera-sim running as well: the page of a camera with many options, upright, sideways and filling the screen. */
+    @Test fun camera() {
+        val out = dir?.takeIf { System.getenv("CAMERA_SIM_LIVE") != null } ?: return
+        out.mkdirs()
+        // One app for both: the camera takes a single visitor.
+        val container = AppContainer(preferences = testStorage().apply { setLanguageCode("en"); setDarkTheme(true) }, systemNotifier = NoOpSystemNotifier)
+        container.cameraDiscoveryStore.setAutoScan(false)
+        try {
+            runBlocking {
+                container.hub.addIntegration(IntegrationConfig("", IntegrationKind.HTC_RE, "Tube", "127.0.0.1", port = 9100, password = "sesame123"))
+                withTimeout(20_000) { container.hub.cameras.first { l -> l.any { it.isOnline } } }
+            }
+            for ((name, w, h) in listOf(Triple("re_up", 412, 892), Triple("re_side", 892, 412))) {
+                RuntimeEnvironment.setQualifiers("w${w}dp-h${h}dp-mdpi")
+                runComposeUiTest {
+                    setContent { App(container) }
+                    settle(1_500)
+                    onAllNodesWithText("Tube").onFirst().performScrollTo().performClick()
+                    settle(4_000); shot(out, name)
+                    onAllNodesWithText("Picture").onFirst().performScrollTo()
+                    settle(); shot(out, "${name}_more")
+                    onAllNodesWithContentDescription("Fullscreen").onFirst().performClick()
+                    settle(); shot(out, "${name}_full")
+                }
+            }
+        } finally { container.appScope.cancel() }
+    }
+
     private fun shots(name: String, w: Int, h: Int, arabic: Boolean, dark: Boolean = true, cameras: Boolean = true) {
         val out = dir ?: return
         out.mkdirs()
@@ -74,13 +102,13 @@ class ScreenshotTest {
                     if (cameras) {
                         onAllNodesWithText(t("Front door", "الباب الأمامي")).onFirst().performClick()
                         settle(1_500); shot(out, "${name}_camera")
-                        onAllNodesWithText(t("Automatic", "تلقائي")).onFirst().performClick()
+                        onAllNodesWithText(t("Automatic", "تلقائي")).onFirst().performScrollTo()
                         settle(); shot(out, "${name}_camera_option")
-                        repeat(2) { onAllNodesWithText(t("Rotate", "تدوير")).onFirst().performClick() }
+                        repeat(2) { onAllNodesWithText(t("Rotate", "تدوير")).onFirst().performScrollTo().performClick() }
                         settle(); shot(out, "${name}_camera_turned")
                         onAllNodesWithContentDescription(t("Camera settings", "إعدادات الكاميرا")).onFirst().performClick()
                         settle(); shot(out, "${name}_camera_settings")
-                        onAllNodesWithText(t("Turn off", "إيقاف الكاميرا")).onFirst().performClick()
+                        onAllNodesWithText(t("Turn off", "إيقاف الكاميرا")).onFirst().performScrollTo().performClick()
                         settle(); shot(out, "${name}_turn_off")
                         onAllNodesWithText(t("Cancel", "إلغاء")).onLast().performClick()
                         settle()

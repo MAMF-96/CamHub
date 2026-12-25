@@ -26,7 +26,7 @@ Android and iOS, phones and tablets; English and Arabic (right to left). The cam
 | LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
 
 - Connects by itself: new cameras on the Wi-Fi are added without a form, "Add camera" also joins a camera's hotspot (Android 10+). It asks only for a password, if the camera has one. Adding by hand is in Settings
-- Live grid, media library, and a camera page like a phone's camera app: shutter, video button, last photo, camera battery, and in place of the modes what this camera can do
+- Live grid, media library, and a camera page with the live picture on top (or filling the screen), shutter, video button, last photo and camera battery, and below it everything this camera can do
 - Automatic, per camera: motion alert with a clip (from 3 s before), timed recording in 10-minute parts, time-lapse. On Android with the screen off too
 - Date and time stamp on photos and videos, old automatic recordings deleted by age or space, night boost for dark pictures
 - ONVIF: pan, tilt, zoom and saved positions. V720: join its hotspot from the app (Android 10+)

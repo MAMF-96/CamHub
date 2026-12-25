@@ -36,13 +36,13 @@ Two IP cameras get their own controls under the picture:
 
 ONVIF cameras that can move get pan / tilt / zoom keys and saved positions (protocol Auto or ONVIF).
 
-**Hikvision** and others with ISAPI: with user name and password set, and a loudspeaker with G.711 in the camera, the strip gets **Talk**.
+**Hikvision** and others with ISAPI: with user name and password set, and a loudspeaker with G.711 in the camera, the page gets a talk button.
 
 **Tapo**: first make a "Camera Account" in the Tapo app (camera settings, Advanced). Use it as user name and password.
 
 ## The camera page
 
-Black, like a phone's camera app. Shutter in the middle, video button and last photo beside it, the camera's battery in the top corner when the camera tells it. The strip above the shutter shows what this camera can do: listen, talk, night, light, move, SD card and so on. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
+The live picture stays on top, the camera's battery in the corner above it when the camera tells it. Right below: last photo, listen, shutter, talk and video button. Everything else this camera can do is stacked under that and scrolls: move, camera options, picture, automatic recording, SD card, settings. The button on the picture makes it fill the screen. Sideways the options stand beside the picture. Cameras seen only over RTSP or HLS (go2rtc) are view-only. On PV cameras shutter and video button work the camera itself, onto its card.
 
 ## PPPP, Jieli, XMEye, Reolink, GoPro
 
