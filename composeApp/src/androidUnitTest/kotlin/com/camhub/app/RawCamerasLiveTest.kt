@@ -12,6 +12,9 @@ import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.integration.camera.CameraTalks
 import com.camhub.app.integration.camera.ExtraCamera
 import com.camhub.app.integration.camera.ExtraControl
+import com.camhub.app.integration.camera.HtcReLink
+import com.camhub.app.integration.camera.HtcReLinks
+import com.camhub.app.integration.camera.HtcReWifiException
 import com.camhub.app.integration.camera.PtzCameras
 import com.camhub.app.integration.camera.isJpeg
 import com.camhub.app.integration.camera.mjpegFrames
@@ -70,8 +73,8 @@ class RawCamerasLiveTest {
         try { runBlocking { hub.connect(); block(); hub.disconnect() } } finally { scope.cancel(); http.close() }
     }
 
-    private suspend fun camera(kind: IntegrationKind, port: Int, user: String = "", password: String = ""): SmartDevice {
-        val id = hub.addIntegration(IntegrationConfig("", kind, kind.label, "127.0.0.1", port = port, username = user, password = password)).id
+    private suspend fun camera(kind: IntegrationKind, port: Int, user: String = "", password: String = "", host: String = "127.0.0.1"): SmartDevice {
+        val id = hub.addIntegration(IntegrationConfig("", kind, kind.label, host, port = port, username = user, password = password)).id
         return withTimeout(20_000) { hub.cameras.first { l -> l.any { it.id.startsWith("$id:") && it.isOnline } } }.first { it.id.startsWith("$id:") }
     }
 
@@ -190,6 +193,37 @@ class RawCamerasLiveTest {
         card.deleteFile(files[2])
         assertEquals(2, card.listFiles().size)
         assertEquals(1, told("htcre").drop(before).count { it.startsWith("501") })
+    }
+
+    /** The phone's Wi-Fi fails, so the camera's own is tried and remembered; there it is found by searching. */
+    @Test fun htcReOwnWifi() = live {
+        val opened = mutableListOf<Boolean>()
+        val phone = object : HtcReLinks {
+            override var own = false
+            override suspend fun allowed(ask: Boolean) = true
+            override suspend fun near() = true
+            override suspend fun open(password: String, own: Boolean): HtcReLink {
+                opened += own
+                if (!own) throw HtcReWifiException("no route")
+                return object : HtcReLink {
+                    override fun hosts() = emptyList<String>()
+                    override fun story() = "test"
+                    override var alive = true
+                    override fun close() { alive = false }
+                }
+            }
+        }
+        HtcReLinks.phone = phone
+        HtcReLinks.network = "127.0.0."
+        try {
+            val d = camera(IntegrationKind.HTC_RE, 9100, password = "sesame123", host = HtcReLinks.HOST)
+            assertEquals("127.0.0.1", d.ipAddress)
+            assertEquals(79, d.batteryPercent)
+            assertEquals(listOf(false, true), opened)
+            assertTrue(phone.own)
+        } finally {
+            HtcReLinks.phone = null; HtcReLinks.network = null
+        }
     }
 
     @Test fun actionCamera() = live {

@@ -20,12 +20,14 @@ import android.net.wifi.p2p.WifiP2pConfig
 import android.net.wifi.p2p.WifiP2pGroup
 import android.net.wifi.p2p.WifiP2pManager
 import android.os.Build
+import android.os.Handler
 import android.os.Looper
 import com.camhub.app.CamHubApplication
 import com.camhub.app.integration.camera.CameraHttpException
 import com.camhub.app.integration.camera.HtcReBluetooth
 import com.camhub.app.integration.camera.HtcReLink
 import com.camhub.app.integration.camera.HtcReLinks
+import com.camhub.app.integration.camera.HtcReWifiException
 import com.camhub.app.integration.camera.LoginRefusedException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -38,17 +40,17 @@ import java.util.Locale
 import java.util.UUID
 import kotlin.coroutines.resume
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -57,7 +59,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private fun failed(why: String): Nothing = throw CameraHttpException(why)
 
-/** Wakes an HTC RE over Bluetooth and brings it onto a Wi-Fi Direct group of this phone (see [HtcReBluetooth]). */
+/** Wakes an HTC RE over Bluetooth and brings phone and camera onto one Wi-Fi (see [HtcReBluetooth]). */
 @SuppressLint("MissingPermission") // allowed()
 class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
     private val opening = Mutex()
@@ -68,7 +70,11 @@ class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
         if (Build.VERSION.SDK_INT >= 33) add(Manifest.permission.NEARBY_WIFI_DEVICES) else { add(Manifest.permission.ACCESS_FINE_LOCATION); add(Manifest.permission.ACCESS_COARSE_LOCATION) }
     }
 
+    /** The user did not let the phone join: not asked again on its own, only when they tap "Connect". */
+    @Volatile private var declined = false
+
     override suspend fun allowed(ask: Boolean): Boolean {
+        if (ask) declined = false
         fun ok() = permissions.all { it == Manifest.permission.ACCESS_COARSE_LOCATION || app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
         if (!ok() && ask) app.permissionRequester?.invoke(permissions.toTypedArray())
         return ok()
@@ -92,32 +98,82 @@ class HtcReRadio(private val app: CamHubApplication) : HtcReLinks {
         try { return withTimeoutOrNull(ms) { found.await() } } finally { runCatching { scanner.stopScan(callback) } }
     }
 
-    override suspend fun open(password: String): HtcReLink = opening.withLock {
+    private val memory = app.getSharedPreferences("htc_re", Context.MODE_PRIVATE)
+    override var own: Boolean
+        get() = memory.getBoolean("own", false)
+        set(v) = memory.edit().putBoolean("own", v).apply()
+
+    override suspend fun open(password: String, own: Boolean): HtcReLink = opening.withLock {
+        if (own && declined) throw HtcReWifiException("The phone was not allowed to join it. Tap Connect to try again")
+        if (CameraHotspot.state.value.let { it == HotspotState.JOINED || it == HotspotState.JOINING }) failed("The phone is on another camera's Wi-Fi; leave that first")
         val device = find(12_000) ?: failed("No HTC RE near. Switch it on (hold it in the hand) and bring it close")
         val gatt = ReGatt(app, device)
-        var group: DirectGroup? = null
+        var ready = false
         try {
             gatt.connect()
             gatt.logIn(password)
             val old = gatt.listen()
-            var host: String? = null
+            try { if (own) ownWifi(gatt, old) else direct(gatt, old) } catch (e: CameraHttpException) { throw HtcReWifiException(e.message.orEmpty()) }.also { ready = true }
+        } finally {
+            if (!ready) gatt.close()
+        }
+    }
+
+    /** The camera opens a Wi-Fi and the phone joins it; the system asks the user, at least the first time. */
+    private suspend fun ownWifi(gatt: ReGatt, old: Boolean): HtcReLink {
+        if (!CameraHotspot.supported) failed("Joining it needs Android 10")
+        gatt.boot(old)
+        val (ssid, passphrase) = gatt.openWifi()
+        var joined = false
+        try {
+            withContext(Dispatchers.Main) { CameraHotspot.join(ssid, passphrase, exact = true) }
+            val state = withTimeoutOrNull(60_000) { CameraHotspot.state.first { it != HotspotState.JOINING } }
+            val network = LanNetworkBinder.hotspotNetwork
+            if (state != HotspotState.JOINED || network == null) { declined = true; failed("The phone did not join $ssid. Allow it when the phone asks") }
+            joined = true
+            return object : HtcReLink {
+                private var subnet: String? = null
+                private fun gateway() = LanNetworkBinder.gateway(network)?.also { subnet = it.substringBeforeLast('.') + "."; HtcReLinks.network = subnet }
+                init { gateway() }
+                override fun hosts() = listOfNotNull(gateway())
+                override fun story() = "on $ssid, camera ${gateway()}"
+                override val alive get() = LanNetworkBinder.hotspotNetwork == network
+                override fun close() {
+                    gatt.close()
+                    if (HtcReLinks.network == subnet) HtcReLinks.network = null
+                    if (alive) leave()
+                }
+            }
+        } finally {
+            if (!joined) leave()
+        }
+    }
+
+    private fun leave() { Handler(Looper.getMainLooper()).post { CameraHotspot.leave() } }
+
+    /** The camera joins a Wi-Fi Direct group of the phone, which stays on its own Wi-Fi beside it. */
+    private suspend fun direct(gatt: ReGatt, old: Boolean): HtcReLink {
+        var group: DirectGroup? = null
+        try {
+            var joined = false
             var why: CameraHttpException? = null
             repeat(2) {
-                if (host != null || !gatt.connected) return@repeat
+                if (joined || !gatt.connected) return@repeat
                 group?.close()
                 val g = DirectGroup.open(app, gone = group?.ssid).also { group = it }
                 gatt.boot(old)
-                try { host = gatt.join(g.ssid, g.passphrase) } catch (e: CameraHttpException) { why = e }
+                try { gatt.join(g.ssid, g.passphrase); joined = true } catch (e: CameraHttpException) { why = e }
             }
-            val ip = host ?: throw why ?: CameraHttpException("The camera did not join the phone's Wi-Fi")
+            if (!joined) throw why ?: CameraHttpException("The camera did not join")
             val g = group!!
-            object : HtcReLink {
-                override val host = ip
-                override val alive get() = gatt.connected && g.open
+            return object : HtcReLink {
+                override fun hosts(): List<String> { g.look(); return (listOfNotNull(gatt.said, gatt.packet) + g.guests).distinct() }
+                override fun story() = "said ${gatt.said}, packet ${gatt.packet}, guests ${g.count} ${g.guests}, phone ${g.address}, ${g.mhz} MHz"
+                override val alive get() = g.open
                 override fun close() { gatt.close(); g.close() }
             }
         } catch (e: Throwable) {
-            gatt.close(); group?.close()
+            group?.close()
             throw e
         }
     }
@@ -130,6 +186,8 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
     private val done = Channel<Pair<Int, ByteArray?>>(Channel.CONFLATED)
     /** Last thing told per characteristic (its 16-bit number). */
     private val told = MutableStateFlow<Map<Int, ByteArray>>(emptyMap())
+    /** Name and password of its own Wi-Fi come in several. */
+    private val pieces = MutableStateFlow<Map<Int, List<ByteArray>>>(emptyMap())
     private val link = MutableStateFlow(BluetoothProfile.STATE_CONNECTING)
     val connected get() = link.value == BluetoothProfile.STATE_CONNECTED
     private var gatt: BluetoothGatt? = null
@@ -143,6 +201,7 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             val (id, value) = HtcReBluetooth.event(c.uuid.number, c.value ?: return) ?: return
             told.update { it + (id to value) }
+            if (id == 0xA202 || id == 0xA203) pieces.update { it + (id to it[id].orEmpty() + value) }
         }
     }
 
@@ -192,6 +251,30 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
         return status == 0 || status == 11
     }
 
+    /** Where it is, in its own words (which may change) and by the sender of its packet. */
+    val said: String? get() = told.value[0xA304]?.let { v -> runCatching { HtcReBluetooth.joined(v) }.getOrNull() }?.ifEmpty { null }
+    @Volatile var packet: String? = null
+        private set
+    private val scope = CoroutineScope(Dispatchers.IO)
+
+    /** Some tell their address by a packet to port 7777; until [close]. */
+    private fun listenForPacket() {
+        packet = null
+        scope.coroutineContext.cancelChildren()
+        scope.launch {
+            runCatching {
+                DatagramSocket(null).use { s ->
+                    s.reuseAddress = true; s.soTimeout = 500; s.bind(InetSocketAddress(7777))
+                    val p = DatagramPacket(ByteArray(512), 512)
+                    while (true) {
+                        ensureActive()
+                        try { s.receive(p); p.address?.hostAddress?.takeIf { ip -> HtcReLinks.network?.let { ip.startsWith(it) } != false }?.let { packet = it } } catch (_: SocketTimeoutException) { }
+                    }
+                }
+            }
+        }
+    }
+
     private fun forget(n: Int) = told.update { it - n }
     private suspend fun hear(n: Int, ms: Long): ByteArray? = withTimeoutOrNull(ms) { told.first { n in it }.getValue(n) }
 
@@ -239,38 +322,44 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
         failed("The camera does not wake up")
     }
 
-    /** Returns its address: it says it over Bluetooth or, on some, by a packet to port 7777. */
-    suspend fun join(ssid: String, passphrase: String): String = coroutineScope {
+    /** Has the camera open a Wi-Fi; its name and password. */
+    suspend fun openWifi(): Pair<String, String> {
+        pieces.value = emptyMap(); forget(0xA204)
+        write(0xA201, HtcReBluetooth.OWN_WIFI)
+        repeat(240) {
+            if (!connected) failed("Bluetooth connection lost")
+            val (ssid, passphrase) = listOf(0xA202, 0xA203).map { HtcReBluetooth.whole(pieces.value[it].orEmpty()) }
+            // A204 is told once it is up.
+            if (ssid != null && passphrase != null) { hear(0xA204, 10_000); return ssid to passphrase }
+            delay(250)
+        }
+        failed("The camera did not open its Wi-Fi (heard ${pieces.value.map { (id, l) -> "${id.toString(16)}: ${l.map { it.size }}" }})")
+    }
+
+    /** Returns once it is on it, see [said] and [packet]. */
+    suspend fun join(ssid: String, passphrase: String) {
         write(0xA201, HtcReBluetooth.country(country()))
         HtcReBluetooth.pieces(ssid.encodeToByteArray()).forEach { write(0xA301, it) }
         HtcReBluetooth.pieces(passphrase.encodeToByteArray()).forEach { write(0xA302, it) }
         forget(0xA304)
-        val packet = async(Dispatchers.IO) {
-            DatagramSocket(null).use { s ->
-                s.reuseAddress = true; s.soTimeout = 500; s.bind(InetSocketAddress(7777))
-                val p = DatagramPacket(ByteArray(512), 512)
-                var from: String? = null
-                while (from == null) {
-                    ensureActive()
-                    try { s.receive(p); from = p.address?.hostAddress?.takeIf { ip -> HtcReLinks.network?.let { ip.startsWith(it) } != false } } catch (_: SocketTimeoutException) { }
-                }
-                from
-            }
-        }
-        val said = async { told.first { m -> m[0xA304]?.let { HtcReBluetooth.joined(it) }.orEmpty().isNotEmpty() }.getValue(0xA304).let { HtcReBluetooth.joined(it)!! } }
-        val lost = async { link.first { it == BluetoothProfile.STATE_DISCONNECTED }; failed("Bluetooth connection lost") }
+        listenForPacket()
         write(0xA303, HtcReBluetooth.join(SecureRandom().nextInt()), pause = false)
-        try {
-            withTimeoutOrNull(60_000) { select { packet.onAwait { it }; said.onAwait { it }; lost.onAwait { it } } } ?: failed("The camera did not join the phone's Wi-Fi")
-        } finally {
-            coroutineContext.cancelChildren()
+        var quiet = 0
+        repeat(240) {
+            if (!connected) failed("Bluetooth connection lost")
+            // Throws when it could not. Joined without an address: the packet may bring it, else it is searched for.
+            val answer = told.value[0xA304]?.let { HtcReBluetooth.joined(it) }
+            if (packet != null || !answer.isNullOrEmpty() || answer != null && ++quiet > 40) return
+            delay(250)
         }
+        failed("The camera did not join the phone's Wi-Fi")
     }
 
     private fun country(): String = Locale.getDefault().country
 
     fun close() {
         link.value = BluetoothProfile.STATE_DISCONNECTED
+        scope.cancel()
         gatt?.let { g -> runCatching { g.disconnect() }; runCatching { g.close() } }
         gatt = null
     }
@@ -280,14 +369,38 @@ private class ReGatt(private val app: Context, private val device: BluetoothDevi
 
 /** A Wi-Fi of this phone for the camera, on 2.4 GHz: it knows no other. */
 @SuppressLint("MissingPermission")
-private class DirectGroup(private val manager: WifiP2pManager, private val channel: WifiP2pManager.Channel, group: WifiP2pGroup) {
+private class DirectGroup(private val manager: WifiP2pManager, private val channel: WifiP2pManager.Channel, private val group: WifiP2pGroup) {
     val ssid: String = group.networkName
     val passphrase: String = group.passphrase
     @Volatile var open = true
         private set
 
+    /** Who is on it, as far as the phone tells: how many, and (Android 15) where. */
+    @Volatile var count = 0
+        private set
+    @Volatile var guests = emptyList<String>()
+        private set
+    @Volatile var mhz = 0
+        private set
+    var address: String? = null
+        private set
+
+    /** Refreshes the above; the guests come a moment later. The interface may get its address only after the group is there. */
+    fun look() {
+        if (!open) return
+        address = addressOf(group.`interface`)
+        HtcReLinks.network = address?.substringBeforeLast('.')?.plus(".") ?: "192.168.49."
+        runCatching {
+            manager.requestGroupInfo(channel) { g ->
+                count = g?.clientList?.size ?: 0
+                if (Build.VERSION.SDK_INT >= 29) mhz = g?.frequency ?: 0
+                if (Build.VERSION.SDK_INT >= 35) guests = g?.clientList.orEmpty().mapNotNull { it.ipAddress?.hostAddress }
+            }
+        }
+    }
+
     init {
-        HtcReLinks.network = networkOf(group.`interface`)
+        look()
         LanNetworkBinder.useDirect(true)
     }
 
@@ -302,9 +415,7 @@ private class DirectGroup(private val manager: WifiP2pManager, private val chann
 
     companion object {
         private fun release(c: WifiP2pManager.Channel) { if (Build.VERSION.SDK_INT >= 27) c.close() }
-        private fun networkOf(name: String?): String = runCatching {
-            NetworkInterface.getByName(name).inetAddresses.toList().firstOrNull { it is Inet4Address }?.hostAddress?.substringBeforeLast('.')?.plus(".")
-        }.getOrNull() ?: "192.168.49."
+        private fun addressOf(name: String?): String? = runCatching { NetworkInterface.getByName(name).inetAddresses.toList().firstOrNull { it is Inet4Address }?.hostAddress }.getOrNull()
 
         private val WifiP2pGroup.fits get() = Build.VERSION.SDK_INT < 29 || frequency < 3_000
         private val WifiP2pGroup.ready get() = isGroupOwner && !networkName.isNullOrEmpty() && !passphrase.isNullOrEmpty()

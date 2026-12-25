@@ -19,8 +19,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,10 +38,15 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
-/** The way to an HTC RE: it is woken over Bluetooth and then joins a Wi-Fi the phone opens for it. */
+/** It is there, but not on the Wi-Fi: worth trying the other one. */
+class HtcReWifiException(message: String) : CameraHttpException(message)
+
+/** The way to an HTC RE: it is woken over Bluetooth, then joins a Wi-Fi the phone opens for it or opens one itself. */
 interface HtcReLink {
-    /** Its address on that Wi-Fi. */
-    val host: String
+    /** Its address on that Wi-Fi, the likeliest first: what it said, what came by packet, what the phone gave it. May grow, may be wrong. */
+    fun hosts(): List<String>
+    /** For the user to read when none of them answers. */
+    fun story(): String
     val alive: Boolean
     fun close()
 }
@@ -48,15 +57,17 @@ interface HtcReLinks {
     suspend fun allowed(ask: Boolean): Boolean
     /** Whether an HTC RE is in reach of Bluetooth. */
     suspend fun near(): Boolean
-    /** Takes half a minute or more. Throws [LoginRefusedException] when the camera has another password. */
-    suspend fun open(password: String): HtcReLink
+    /** Takes half a minute or more. Throws [LoginRefusedException] when the camera has another password, [HtcReWifiException] when only the Wi-Fi fails. */
+    suspend fun open(password: String, own: Boolean): HtcReLink
+    /** Which Wi-Fi worked last, remembered: the camera's own ("compatibility mode" in the maker's app) or the phone's. */
+    var own: Boolean
 
     companion object {
         @Volatile var phone: HtcReLinks? = null
         /** Host of a camera that is reached this way; any other host is an address on the network. */
         const val HOST = "bluetooth"
         const val FACTORY_PASSWORD = "00000000"
-        /** Start of the addresses on the Wi-Fi opened for the camera ("192.168.49."): not for the camera search, whose questions it would take for commands. */
+        /** Start of the addresses on the Wi-Fi shared with the camera ("192.168.49."): not for the camera search, whose questions it would take for commands. */
         @Volatile var network: String? = null
     }
 }
@@ -71,13 +82,31 @@ object HtcReBluetooth {
     fun event(from: Int, value: ByteArray): Pair<Int, ByteArray>? =
         if (from != 0xAE01 && from != 0xAE02) from to value
         else if (value.isEmpty()) null
-        else when (value.u8(0)) { 0x11 -> 0xA101; 0x34 -> 0xA304; else -> null }?.let { it to value.copyOfRange(1, value.size) }
+        else when (value.u8(0)) { 0x11 -> 0xA101; 0x22 -> 0xA202; 0x23 -> 0xA203; 0x24 -> 0xA204; 0x34 -> 0xA304; else -> null }?.let { it to value.copyOfRange(1, value.size) }
 
     /** SSID and password go in pieces of 18 bytes: length (top bit: the last one), offset, bytes. */
     fun pieces(value: ByteArray): List<ByteArray> = (value.indices step 18).map { at ->
         val n = minOf(18, value.size - at)
         byteArrayOf((n or if (at + n == value.size) 0x80 else 0).toByte(), at.toByte()) + value.copyOfRange(at, at + n)
     }
+
+    /** The other way round, in whatever order they came; null while some are missing. */
+    fun whole(pieces: List<ByteArray>): String? {
+        val good = pieces.filter { it.size >= 2 && it.size >= 2 + (it.u8(0) and 127) }
+        val end = good.firstOrNull { it.u8(0) and 128 != 0 }?.let { it.u8(1) + (it.u8(0) and 127) } ?: return null
+        val all = ByteArray(end)
+        var at = 0
+        for (p in good.sortedBy { it.u8(1) }) {
+            val n = p.u8(0) and 127
+            if (p.u8(1) > at || p.u8(1) + n > end) return null
+            p.copyInto(all, p.u8(1), 2, 2 + n)
+            at = maxOf(at, p.u8(1) + n)
+        }
+        return if (at == end) all.decodeToString().trimEnd('\u0000') else null
+    }
+
+    /** Asks for a Wi-Fi of its own; name (A202) and password (A203) come in [pieces]. The country is the one the maker's app always gives here. */
+    val OWN_WIFI = byteArrayOf(0, 1, 'W'.code.toByte(), 'T'.code.toByte())
 
     /** The maker's app sends it as it is, another app that works with a real camera ends it with a zero: the second form is for when the first is refused. */
     fun passwordForms(p: String): List<ByteArray> = (byteArrayOf(0) + p.encodeToByteArray()).let { listOf(it, it + 0) }
@@ -359,6 +388,7 @@ internal fun htcReFrames(url: String): Flow<ByteArray> = channelFlow {
 
 class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "htc_re", intervalMs = 10_000), CameraFiles {
     private var link: HtcReLink? = null
+    private var host: String? = null
     @Volatile private var camera: HtcRe? = null
     private var space: HtcReSpace? = null
     private var battery: Int? = null
@@ -375,20 +405,78 @@ class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
         val made = when {
             config.host != HtcReLinks.HOST -> HtcRe.connect(config.host, config.port)
             // Only the talk broke off, perhaps: Wi-Fi and Bluetooth are still there.
-            old != null -> runCatchingCancellable { HtcRe.connect(old.host, config.port) }.getOrNull()
+            old != null -> runCatchingCancellable { reach(old, 10_000) }.getOrNull()
             else -> null
         } ?: run {
-            link?.close(); link = null
             val phone = HtcReLinks.phone ?: throw CameraHttpException("Needs Bluetooth and Wi-Fi Direct")
             if (!phone.allowed(ask = false)) throw CameraHttpException("Needs the permission for nearby devices")
-            val fresh = phone.open(config.password.ifEmpty { HtcReLinks.FACTORY_PASSWORD }).also { link = it }
-            HtcRe.connect(fresh.host, config.port)
+            open(phone)
         }
         camera = made
         asked = false; doing = 0; battery = null; space = null
         made.ready()
         sessions.update { it + (url to made) }
         return made
+    }
+
+    /** On a Wi-Fi just joined it may take a while to answer, or do so elsewhere than it said. */
+    private suspend fun reach(l: HtcReLink, ms: Long): HtcRe {
+        var why = "no address"
+        // Out here: at the end of the time a connection just made would get lost.
+        var found: HtcRe? = null
+        try {
+            withTimeoutOrNull(ms) {
+                var round = 0
+                while (found == null && l.alive) {
+                    for (h in (listOfNotNull(host) + l.hosts()).distinct()) {
+                        try { found = HtcRe.connect(h, config.port); host = h; break }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { why = "$h: ${e.message}" }
+                    }
+                    if (found != null) break
+                    if (++round % 3 == 2) HtcReLinks.network?.let { search(it) }?.let { host = it }
+                    delay(1_500)
+                }
+            }
+        } catch (e: Throwable) {
+            found?.close()
+            throw e
+        }
+        found?.let { return it }
+        host = null
+        throw HtcReWifiException("The camera does not answer ($why; ${l.story()})")
+    }
+
+    /** Over the Wi-Fi that worked last time; if that fails, the other one. */
+    private suspend fun open(phone: HtcReLinks): HtcRe {
+        val first = phone.own
+        val why = mutableListOf<String?>()
+        for (own in listOf(first, !first)) {
+            link?.close(); link = null; host = null
+            // It has to notice that it was left.
+            if (why.isNotEmpty()) delay(3_000)
+            try {
+                val l = phone.open(config.password.ifEmpty { HtcReLinks.FACTORY_PASSWORD }, own).also { link = it }
+                return reach(l, 25_000).also { phone.own = own }
+            } catch (e: CameraHttpException) {
+                if (e is LoginRefusedException || e !is HtcReWifiException && why.isEmpty()) throw e
+                why += (if (own) "Camera's Wi-Fi: " else "Phone's Wi-Fi: ") + e.message
+            }
+        }
+        link?.close(); link = null
+        throw CameraHttpException(why.joinToString("\n"))
+    }
+
+    private suspend fun search(network: String): String? {
+        val connector = TcpConnector()
+        try {
+            for (part in (1..254).chunked(64)) coroutineScope {
+                part.map { n -> async { "$network$n".takeIf { h -> runCatchingCancellable { withTimeoutOrNull(1_200) { connector.connect(h, config.port).close(); true } }.getOrNull() == true } } }.awaitAll()
+            }.firstNotNullOfOrNull { it }?.let { return it }
+            return null
+        } finally {
+            connector.close()
+        }
     }
 
     override suspend fun poll(): List<SmartDevice> { check(); return listOf(camera()) }
@@ -421,7 +509,7 @@ class HtcReIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
     ) + settings.map { (s, v) -> if (s.options == null) ExtraControl.Toggle(s.name, s.label, s.labelAr, v == 1) else ExtraControl.Choice(s.name, s.label, s.labelAr, s.options, v) }
 
     override fun camera() = super.camera().copy(
-        ipAddress = link?.host ?: config.host, batteryPercent = battery,
+        ipAddress = host ?: config.host, batteryPercent = battery,
         model = IntegrationKind.HTC_RE.label + space?.let { " · ${it.free * 10 / 1_073_741_824 / 10.0} GB free" }.orEmpty(),
     )
 

@@ -165,7 +165,7 @@ internal fun IntegrationRow(st: IntegrationStatus, arabic: Boolean, vm: CamHubVi
             Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${st.config.host}:${st.config.port}", fontFamily = mono, fontSize = 12.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(health, style = MaterialTheme.typography.bodySmall, color = color, maxLines = 8, overflow = TextOverflow.Ellipsis)
                 val failed = st.health as? IntegrationHealth.Failed
                 if (failed != null && !failed.wrongLogin && st.config.kind == IntegrationKind.HTC_RE) PillButton(if (arabic) "اتصال" else "Connect", onClick = vm::connectHtcRe, icon = Lucide.Radar, style = PillStyle.Outline)
                 else if (failed?.wrongLogin == true) PillButton(if (arabic) "أدخل كلمة المرور" else "Enter password", onClick = { loggingIn = true })

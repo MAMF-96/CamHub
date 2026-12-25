@@ -3,6 +3,7 @@ package com.camhub.app.discovery
 import com.camhub.app.integration.LanScanner
 import com.camhub.app.integration.camera.CameraPaths
 import com.camhub.app.integration.camera.Onvif
+import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.integration.camera.OnvifClient
 import com.camhub.app.integration.camera.ZiotCameraProbe
 import com.camhub.app.integration.camera.RawCameraProbe
@@ -175,10 +176,10 @@ class LanCameraDetector(
                 if (options.ppppPort != 0) launch { findPpppCameras(hosts, options.ppppPort).forEach { send(it) } }
                 options.goProHost?.let { h -> launch { findGoPro(http, h, options.goProPort)?.let { send(it) } } }
                 options.fixed.filter { it.host in hosts }.forEach { a -> launch { findAtFixedAddress(http, a)?.let { send(it) } } }
-                options.v720Gateway?.takeIf { it !in hosts }?.let { gw ->
+                options.v720Gateway?.takeIf { it !in hosts && !atHtcRe(it) }?.let { gw ->
                     launch { gate.withPermit { v720(gw, selector)?.let { send(it) } } }
                 }
-                options.pvGateways.filter { it !in hosts }.forEach { gw ->
+                options.pvGateways.filter { it !in hosts && !atHtcRe(it) }.forEach { gw ->
                     launch { gate.withPermit { vendorProbes.forEach { v -> v.probe(gw, selector)?.let { send(it) } } } }
                 }
             }
@@ -189,8 +190,11 @@ class LanCameraDetector(
 
     private fun hostsToProbe(): List<String> {
         val subnets = if (options.scanSubnets) (listOfNotNull(localIp()) + wifiIps() + configuredHosts()).mapNotNull { LanScanner.subnetOf(it) }.toSet() else emptySet()
-        return (subnets.flatMap { s -> (1..254).map { "$s.$it" } } + options.extraHosts).distinct()
+        return (subnets.flatMap { s -> (1..254).map { "$s.$it" } } + options.extraHosts).distinct().filterNot(::atHtcRe)
     }
+
+    /** It would take the questions for commands. */
+    private fun atHtcRe(ip: String) = HtcReLinks.network?.let { ip.startsWith(it) } == true
 
     private suspend fun ProducerScope<FoundCamera>.onvif() {
         discoverOnvifCameras(options.onvifTimeoutMs).forEach { m ->

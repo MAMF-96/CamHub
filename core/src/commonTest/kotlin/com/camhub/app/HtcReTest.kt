@@ -29,6 +29,18 @@ class HtcReTest {
         assertContentEquals(b(0xF1, 4, 1), HtcReBluetooth.join(-1))
     }
 
+    @Test fun itsOwnWifi() {
+        val name = "HTC RE own Wi-Fi 1234567890"
+        val p = HtcReBluetooth.pieces(name.encodeToByteArray())
+        assertEquals(name, HtcReBluetooth.whole(p))
+        assertEquals(name, HtcReBluetooth.whole(p.reversed() + p))
+        assertNull(HtcReBluetooth.whole(p.take(1)))
+        assertNull(HtcReBluetooth.whole(p.drop(1)))
+        assertNull(HtcReBluetooth.whole(listOf(b(0x85, 0, 1), b(), b(0x80))))
+        assertEquals(0xA202, HtcReBluetooth.event(0xAE01, b(0x22, 0x81, 0, 65))!!.first)
+        assertContentEquals(b(0, 1, 87, 84), HtcReBluetooth.OWN_WIFI)
+    }
+
     @Test fun bluetoothNews() {
         val (id, v) = HtcReBluetooth.event(0xAE01, b(0x34, 0, 0, 192, 168, 49, 77))!!
         assertEquals(0xA304, id)

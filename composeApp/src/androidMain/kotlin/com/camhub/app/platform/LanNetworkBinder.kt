@@ -5,6 +5,8 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.os.Build
+import java.net.Inet4Address
 
 /**
  * Keeps the app's sockets on Wi-Fi while Wi-Fi is up.
@@ -21,6 +23,12 @@ object LanNetworkBinder {
 
     /** A camera hotspot joined from inside the app goes before the phone's own Wi-Fi, which may stay connected beside it. */
     @Synchronized fun useHotspot(n: Network?) { hotspot?.let { wifis -= it }; hotspot = n; bind() }
+
+    val hotspotNetwork: Network? @Synchronized get() = hotspot
+
+    /** The camera whose hotspot it is. */
+    fun gateway(n: Network): String? = cm?.getLinkProperties(n)?.routes?.firstNotNullOfOrNull { r -> (r.gateway as? Inet4Address)?.takeUnless { it.isAnyLocalAddress }?.hostAddress }
+        ?: if (Build.VERSION.SDK_INT >= 30) cm?.getLinkProperties(n)?.dhcpServerAddress?.hostAddress else null
 
     /** Android keeps bound sockets off a Wi-Fi Direct group of the phone: the home Wi-Fi is not bound while a camera is on one. */
     @Synchronized fun useDirect(on: Boolean) { direct = on; bind() }
