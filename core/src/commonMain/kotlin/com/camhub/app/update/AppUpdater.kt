@@ -33,6 +33,8 @@ interface UpdateInstaller {
     suspend fun install(release: AppRelease, progress: (Float) -> Unit)
 }
 
+private class GitHubBusy : Exception()
+
 class UpdateRefused(val why: Why) : Exception(why.name) {
     /** [OTHER_KEY]: the installed app was signed with another key, only removing it helps. */
     enum class Why { CANCELLED, DAMAGED, OTHER_KEY, NO_SPACE, FAILED }
@@ -47,7 +49,8 @@ class AppUpdater(
         data object Idle : Step
         data object Checking : Step
         data object UpToDate : Step
-        data object CheckFailed : Step
+        /** [busy]: GitHub answers, but only so often an hour to everybody behind one internet address. */
+        data class CheckFailed(val busy: Boolean) : Step
         data class Downloading(val part: Float) : Step
         /** The system's own question is on screen. */
         data object Asking : Step
@@ -91,7 +94,7 @@ class AppUpdater(
             r.onSuccess { found ->
                 _release.value = found?.takeIf { isNewer(it.version, current) }
                 after = if (_release.value == null) Step.UpToDate else Step.Idle
-            }.onFailure { if (!quiet) after = Step.CheckFailed }
+            }.onFailure { if (!quiet) after = Step.CheckFailed(it is GitHubBusy) }
             return r.isSuccess
         } finally { _step.compareAndSet(Step.Checking, after) } // not over an update that began meanwhile
     }
@@ -101,6 +104,7 @@ class AppUpdater(
             header("User-Agent", "CamHub"); header("Accept", "application/vnd.github+json")
         }
         if (r.status == HttpStatusCode.NotFound) return null // nothing released yet
+        if (r.status == HttpStatusCode.Forbidden || r.status == HttpStatusCode.TooManyRequests) throw GitHubBusy()
         check(r.status == HttpStatusCode.OK) { "HTTP ${r.status.value}" }
         return parseRelease(r.bodyAsText())
     }

@@ -1,6 +1,6 @@
 """Updates the installed app to the newest release the way a user does: taps Update in the app, then in Android's question.
 Needs a running emulator or phone with internet, and an older Cam Hub on it. Pictures and log go to update-test/."""
-import os, re, subprocess, sys, time
+import os, re, subprocess, sys, time, urllib.request
 
 APP, OUT = "com.camhub.app", "update-test"
 os.makedirs(OUT, exist_ok=True)
@@ -17,11 +17,15 @@ def nodes():
         found.append((a.get("text", ""), a.get("package", ""), [int(x) for x in re.findall(r"\d+", a.get("bounds", ""))]))
     return found
 def tap(what, package, seconds):
+    """The first of [what] that is on screen."""
+    what = [w.lower() for w in ([what] if isinstance(what, str) else what)]
     end = time.time() + seconds
     while time.time() < end:
         for text, pkg, b in nodes():
-            if text.lower() == what.lower() and package in pkg:
-                print("tap", text, pkg, flush=True); adb("shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); return True
+            # A slow emulator: "… isn't responding".
+            if text == "Wait" and pkg == "android": adb("shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); break
+            if text.lower() in what and package in pkg:
+                print("tap", text, pkg, flush=True); adb("shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); return text
         # Further down the page, if at all.
         if package == APP: adb("shell", "input", "swipe", "540", "1500", "540", "900", "400")
         time.sleep(1)
@@ -30,12 +34,19 @@ def tap(what, package, seconds):
 before = version(); print("installed:", before, flush=True)
 adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
 adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
+# The emulator shares this machine's address, and maybe others do too.
+try: print("asking GitHub still allowed:", urllib.request.urlopen("https://api.github.com/zen", timeout=10).headers["x-ratelimit-remaining"], flush=True)
+except Exception as e: print("asking GitHub:", e, flush=True)
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
-ok = tap("Settings", APP, 60) and tap("Check now", APP, 60) and tap("Update", APP, 60)
+ok = tap("Settings", APP, 120) 
+# It may have found the release by itself; then there is nothing to check.
+got = ok and tap(["Update", "Check now"], APP, 90)
+if got == "Check now": time.sleep(5); got = tap("Update", APP, 60)
+ok = bool(got)
 picture("1-app")
 ok = ok and tap("Update", "packageinstaller", 120)
-for i in range(30):
+for i in range(30 if ok else 0):
     if i in (0, 3, 10): picture(f"2-after-{i}")
     if version() != before: break
     time.sleep(2)

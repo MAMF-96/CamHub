@@ -80,7 +80,7 @@ class AppUpdaterTest {
     @Test fun saysWhenItCannotAsk() = runTest {
         answer = HttpStatusCode.Forbidden to "{}"
         val u = updater(); u.checkNow()
-        u.step.first { it == AppUpdater.Step.CheckFailed }
+        u.step.first { it == AppUpdater.Step.CheckFailed(busy = true) }
     }
 
     @Test fun refusalsAreTold() = runTest {
