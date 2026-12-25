@@ -24,6 +24,9 @@ import com.camhub.app.guard.CameraGuard
 import com.camhub.app.guard.CameraWatch
 import com.camhub.app.guard.GuardStore
 import com.camhub.app.guard.GuardTimes
+import com.camhub.app.integration.camera.AlarmSource
+import com.camhub.app.integration.camera.CameraAlarm
+import com.camhub.app.integration.camera.CameraAlarms
 import com.camhub.app.integration.camera.CameraFrame
 import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.media.JpegTools
@@ -44,6 +47,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -102,6 +106,30 @@ class CameraGuardTest {
     /** Pictures in an AVI, from its index. */
     private fun File.frames(): Int = readBytes().let { b -> String(b, Charsets.ISO_8859_1).substringAfterLast("idx1").windowed(16, 16, false) { it.contains("00dc") }.count { it } }
     private suspend fun until(what: String, ok: () -> Boolean) { try { withTimeout(15_000) { while (!ok()) delay(50) } } catch (e: Exception) { throw AssertionError(what, e) } }
+
+    /** Named like the user sees it, and once however long it goes on; no picture is asked for before. */
+    @Test
+    fun whatTheRecorderTells() = runBlocking {
+        val store = GuardStore(testStorage())
+        val said = MutableSharedFlow<CameraAlarm>()
+        val source = AlarmSource(true, said)
+        CameraAlarms.register(id, source)
+        store.updateCamera(id) { CameraWatch(told = true) }
+        val g = guard(store)
+        assertTrue(g.active.value)
+        said.subscriptionCount.first { it > 0 }
+        repeat(5) { said.emit(CameraAlarm.MOTION); said.emit(CameraAlarm.RING) }
+        until("alert") { alerts.isNotEmpty() }
+        assertEquals("Motion: Porch" to "motion:$id", alerts.single().let { it.first to it.second })
+        assertNotNull(alerts.single().third)
+        store.updateCamera(id) { it.copy(told = false, ring = true) }
+        said.emit(CameraAlarm.MOTION); said.emit(CameraAlarm.RING)
+        until("ring, then its picture") { alerts.size == 3 }
+        assertEquals(listOf("ring:$id" to false, "ring:$id" to true), alerts.drop(1).map { it.second to (it.third != null) })
+        store.updateCamera(id) { it.copy(ring = false) }
+        withTimeout(5_000) { said.subscriptionCount.first { it == 0 } }
+        CameraAlarms.unregister(id, source)
+    }
 
     @Test
     fun motionAlertsOnceAndSavesAClipFromBeforeIt() = runBlocking {

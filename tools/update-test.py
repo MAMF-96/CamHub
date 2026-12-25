@@ -22,6 +22,8 @@ def tap(what, package, seconds):
         for text, pkg, b in nodes():
             if text.lower() == what.lower() and package in pkg:
                 print("tap", text, pkg, flush=True); adb("shell", "input", "tap", str((b[0] + b[2]) // 2), str((b[1] + b[3]) // 2)); return True
+        # Further down the page, if at all.
+        if package == APP: adb("shell", "input", "swipe", "540", "1500", "540", "900", "400")
         time.sleep(1)
     return False
 
@@ -30,7 +32,7 @@ adb("shell", "appops", "set", APP, "REQUEST_INSTALL_PACKAGES", "allow")
 adb("shell", "pm", "grant", APP, "android.permission.POST_NOTIFICATIONS")
 adb("logcat", "-c")
 adb("shell", "am", "start", "-n", f"{APP}/.MainActivity")
-ok = tap("Update", APP, 90)
+ok = tap("Settings", APP, 60) and tap("Check now", APP, 60) and tap("Update", APP, 60)
 picture("1-app")
 ok = ok and tap("Update", "packageinstaller", 120)
 for i in range(30):

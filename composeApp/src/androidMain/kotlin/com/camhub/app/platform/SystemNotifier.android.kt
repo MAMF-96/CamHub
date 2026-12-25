@@ -28,10 +28,12 @@ private class AndroidSystemNotifier : SystemNotifier {
         runCatching {
             if (!granted()) return
             val c = ctx
+            val ring = tag.startsWith("ring:")
             val motion = tag.startsWith("motion:")
-            val channel = if (motion) "camera_motion" else "camera_discovery"
+            val channel = if (ring) "camera_ring" else if (motion) "camera_motion" else "camera_discovery"
             c.getSystemService(NotificationManager::class.java).createNotificationChannel(
-                if (motion) NotificationChannel(channel, c.getString(R.string.camera_motion), NotificationManager.IMPORTANCE_HIGH)
+                if (ring) NotificationChannel(channel, c.getString(R.string.camera_ring), NotificationManager.IMPORTANCE_HIGH)
+                else if (motion) NotificationChannel(channel, c.getString(R.string.camera_motion), NotificationManager.IMPORTANCE_HIGH)
                 else NotificationChannel(channel, c.getString(R.string.camera_discovery), NotificationManager.IMPORTANCE_DEFAULT),
             )
             val picture = image?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
@@ -46,7 +48,9 @@ private class AndroidSystemNotifier : SystemNotifier {
                 .setStyle(if (picture != null) NotificationCompat.BigPictureStyle().bigPicture(picture) else NotificationCompat.BigTextStyle().bigText(body))
                 .setContentIntent(open)
                 .setAutoCancel(true)
-                .setPriority(if (motion) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+                // The picture comes a moment after the ring.
+                .setSilent(ring && picture != null)
+                .setPriority(if (motion || ring) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
                 .build()
             NotificationManagerCompat.from(c).notify(tag, NOTIFICATION_ID, n)
         }

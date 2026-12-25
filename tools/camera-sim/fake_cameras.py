@@ -130,8 +130,8 @@ class Camera(BaseHTTPRequestHandler):
         self.send(404, "text/plain", b"not found")
     def do_POST(self):
         body = self.rfile.read(int(self.headers.get("Content-Length", 0))).decode("utf-8", "replace")
-        if self.path != "/onvif/device_service": return self.send(404, "text/plain", b"")
-        op = re.search(r"<(?:\w+:)?(Get\w+|%s)[\s/>]" % "|".join(PTZ_OPS), body.split("Body", 1)[-1])
+        if self.path not in ("/onvif/device_service", "/onvif/events", "/onvif/events/7"): return self.send(404, "text/plain", b"")
+        op = re.search(r"<(?:\w+:)?(Get\w+|CreatePullPointSubscription|PullMessages|Unsubscribe|%s)[\s/>]" % "|".join(PTZ_OPS), body.split("Body", 1)[-1])
         op = op.group(1) if op else "?"
         if op not in PTZ_OPS or not digest_ok(body): print("CAMERA ONVIF <-", op, flush=True)
         x = "application/soap+xml; charset=utf-8"
@@ -146,7 +146,14 @@ class Camera(BaseHTTPRequestHandler):
             print("CAMERA ONVIF <-", op, detail, flush=True)
             return self.send(400, x, fault(detail, "NoToken")) if reply is None else self.send(200, x, soap(reply))
         if op == "GetCapabilities":
-            return self.send(200, x, soap(self.here("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media><tt:PTZ><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>")))
+            return self.send(200, x, soap(self.here("<tds:GetCapabilitiesResponse><tds:Capabilities><tt:Media><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:Media><tt:Events><tt:XAddr>http://127.0.0.1:8084/onvif/events</tt:XAddr></tt:Events><tt:PTZ><tt:XAddr>http://127.0.0.1:8084/onvif/device_service</tt:XAddr></tt:PTZ></tds:Capabilities></tds:GetCapabilitiesResponse>")))
+        if op == "GetEventProperties": return self.send(200, x, soap("<tev:GetEventPropertiesResponse><wstop:TopicSet><RuleEngine><MyRuleDetector><Visitor/></MyRuleDetector></RuleEngine></wstop:TopicSet></tev:GetEventPropertiesResponse>"))
+        if op == "CreatePullPointSubscription": return self.send(200, x, soap(self.here("<tev:CreatePullPointSubscriptionResponse><tev:SubscriptionReference><wsa5:Address>http://127.0.0.1:8084/onvif/events/7</wsa5:Address></tev:SubscriptionReference></tev:CreatePullPointSubscriptionResponse>")))
+        if op == "PullMessages" and self.path == "/onvif/events/7":
+            time.sleep(0.6)
+            said = lambda topic, how, value: '<wsnt:NotificationMessage><wsnt:Topic Dialect="x">tns1:RuleEngine/%s</wsnt:Topic><wsnt:Message><tt:Message UtcTime="2026-01-01T00:00:00Z" PropertyOperation="%s"><tt:Source><tt:SimpleItem Name="Source" Value="000"/></tt:Source><tt:Data><tt:SimpleItem Name="State" Value="%s"/></tt:Data></tt:Message></wsnt:Message></wsnt:NotificationMessage>' % (topic, how, value)
+            return self.send(200, x, soap("<tev:PullMessagesResponse>" + said("CellMotionDetector/Motion", "Initialized", "true") + said("MyRuleDetector/Visitor", "Changed", "true") + "</tev:PullMessagesResponse>"))
+        if op == "Unsubscribe": return self.send(200, x, soap("<wsnt:UnsubscribeResponse/>"))
         if op == "GetProfiles":
             return self.send(200, x, soap('<trt:GetProfilesResponse><trt:Profiles token="main" fixed="true"><tt:Name>MainStream</tt:Name>'
                 '<tt:VideoEncoderConfiguration token="v0"><tt:Encoding>H264</tt:Encoding><tt:Resolution><tt:Width>1920</tt:Width><tt:Height>1080</tt:Height></tt:Resolution></tt:VideoEncoderConfiguration>'

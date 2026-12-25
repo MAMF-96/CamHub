@@ -6,6 +6,9 @@
 [Install](#install-the-app) ·
 [Add a camera](#add-a-camera) ·
 [Connect a recorder](#connect-a-recorder-dvr-or-nvr) ·
+[Recordings](#watch-the-recorders-recordings) ·
+[Away from home](#watch-away-from-home) ·
+[Door cameras](#door-cameras) ·
 [Watch](#watch-your-cameras) ·
 [The camera page](#the-camera-page) ·
 [Photos and videos](#photos-and-videos) ·
@@ -91,10 +94,60 @@ Don't guess: after a few wrong ones the recorder locks itself for a while.
 
 For “any other brand” the app asks the recorder what it has, and tries the usual addresses of many makers. In the recorder's network menu, **ONVIF** or **RTSP** has to be switched on.
 
-**What you can do with these cameras:** watch live, get motion alerts and time-lapse (when the recorder gives still pictures), choose HD or SD (Hikvision, Dahua, XMEye, EseeCloud, Reolink).
-**What does not work yet:** playing back the recorder's own recordings, and watching from outside your home.
+**What you can do with these cameras:** watch live, get motion alerts and time-lapse, choose HD or SD (Hikvision, Dahua, XMEye, EseeCloud, Reolink).
+With **Hikvision and Dahua** also: watch the recordings, switch motion detection on or off, restart the recorder, and see how its disk is doing.
+**What does not work yet:** recordings of other brands, and saving a recording to the phone.
 
 <br clear="all">
+
+### Watch the recorder's recordings
+
+<img src="images/recordings.jpg" width="270" align="right" alt="The recordings of one day, as a line and as pieces">
+
+For Hikvision and Dahua. Open a camera, then **Recordings**.
+
+1. Choose the day with the arrows.
+2. The line is the whole day, from midnight to midnight. Blue was recorded by the clock, **red because something moved**.
+3. Tap the line at any time, or one of the pieces below it. The video plays at the top.
+4. **−30 s** and **+30 s** jump. **Back to live** ends it.
+
+The times are those of the recorder's own clock. Is a day empty? Then the recorder was not told to record: that is set on the recorder itself.
+
+<br clear="all">
+
+### Watch away from home
+
+Cam Hub does not use the maker's cloud, such as Hik-Connect. It needs a way into your home. There are two:
+
+**1. A VPN: safest, and the one we advise.** The phone is then as good as at home, wherever it is, and nothing changes in Cam Hub. It works for all home cameras, not only for recorders.
+
+- *Your router can do “WireGuard” or “VPN server”* (many can): switch it on there, and scan its code with the WireGuard app on the phone. Under “Allowed IPs”, enter only your home network, like `192.168.1.0/24`.
+- *It can't?* Use Tailscale. You need one device at home that is always on, like an Android TV box or a small computer. Install it there and on the phone, and share your home network with its “subnet router” setting.
+
+**2. Opening the router: only when a VPN is not possible.** For Hikvision and Dahua. In your router, forward two ports to the recorder: its HTTP port (80) and its RTSP port (554). Then in Cam Hub: **Settings → My cameras**, tap the recorder, and fill in **Away from home**. The app uses the home address at home and the other one elsewhere, by itself.
+Anybody on the internet can then try to log in to your recorder, the video is not encrypted, and your password is only weakly protected on the way. Use a long one, and keep the recorder's software up to date. Some internet providers do not allow this at all.
+
+<br clear="all">
+
+---
+
+## Door cameras
+
+<img src="images/doorbell.jpg" width="250" align="right" alt="The Doorbell switch under Automatic">
+
+These work at home, without an account. Add them like any other camera.
+
+| Your door camera | What to know |
+|---|---|
+| DoorBird | Picture, sound, talking and bell |
+| Reolink doorbell | The ones with a cable, not the battery ones |
+| Hikvision, Dahua or Amcrest door station | Add it as **Hikvision recorder** or **Dahua recorder** |
+| Others with “ONVIF” | The bell works when the camera tells of it |
+
+Then open it, tap **Automatic**, and switch on **Doorbell**. When somebody rings you get a notification, and a moment later a picture.
+The phone has to reach the camera: at home, or [over a VPN](#watch-away-from-home).
+
+**Ring, Nest, Blink, Arlo** only work through their own cloud. Cam Hub cannot show them yet.
 
 ---
 
@@ -193,14 +246,16 @@ you then have to switch them on by hand.
 
 Open the camera, then **Automatic**.
 
-- **Motion alerts:** something moves, and you get a notification with a picture. A video is saved too; it starts a few seconds *before* the movement. Too many alerts? Choose “Low”. Too few? “High”.
+- **Doorbell:** somebody rings. Only shown for door cameras.
+- **Alerts from the camera or recorder:** it finds the motion itself and tells the phone. Best for the battery. Motion detection has to be on in the recorder; for Hikvision also “Notify Surveillance Center”, in the camera's motion menu there.
+- **Motion alerts:** the phone watches the picture itself. Something moves, and you get a notification with a picture. A video is saved too; it starts a few seconds *before* the movement. Too many alerts? Choose “Low”. Too few? “High”.
 - **Timed recording:** records every day between two times. The same time twice means all day.
 - **Time-lapse:** one picture every few seconds. Each day becomes one short video. “Save now” makes it at once.
 
 This goes on **with the screen off**, and after the phone restarts. Three tips:
 
 - Leave the phone on its charger. It uses battery.
-- The phone has to stay on the same Wi-Fi as the camera.
+- The phone has to reach the camera: the same Wi-Fi, or [a way in from outside](#watch-away-from-home).
 - An old phone in a drawer is perfect for this.
 
 Some cameras only give a video stream. The app then says “Not available for this camera”.
@@ -258,7 +313,7 @@ The app asks only when it needs something. You can say no; only that one functio
 | Android asks for | Why |
 |---|---|
 | Location | Android shows Wi-Fi names only to apps with this permission. Needed to find cameras with their own Wi-Fi. The app never reads where you are |
-| Notifications | Motion alerts, and news about new cameras |
+| Notifications | Motion alerts, the doorbell, and news about new cameras |
 | Microphone | Talking through the camera |
 | Nearby devices | Only for the HTC RE, which is woken over Bluetooth |
 | Install apps | Only for updates of Cam Hub |
@@ -272,7 +327,7 @@ Is it on, and close? Is the phone on the *same* Wi-Fi as the camera, not on the 
 Then look in **Settings → Scan now → What is on this Wi-Fi**. If the camera is listed there, there is often a hint about what to switch on in its own app.
 
 **My recorder (DVR, NVR) is not found**
-Is the phone at home, on the network the recorder is plugged into? Then add it by hand: [how to connect a recorder](#connect-a-recorder-dvr-or-nvr). From outside your home it does not work: Cam Hub does not use the maker's cloud.
+Is the phone at home, on the network the recorder is plugged into? Then add it by hand: [how to connect a recorder](#connect-a-recorder-dvr-or-nvr). Away from home, see [here](#watch-away-from-home).
 
 **The recorder is there, but a camera is missing or stays black**
 Cameras without a picture are left out until they have one. Black in the big view: switch on **RTSP** in the recorder's network menu.

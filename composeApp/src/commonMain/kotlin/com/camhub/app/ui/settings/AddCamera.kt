@@ -205,6 +205,10 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
     var streamPath by remember { mutableStateOf(initial.streamPath) }
     var snapPath by remember { mutableStateOf(initial.snapshotPath) }
     var v720Id by remember { mutableStateOf(initial.v720DeviceId) }
+    var away by remember { mutableStateOf(initial.awayHost) }
+    var awayPort by remember { mutableStateOf(initial.awayPort.toString()) }
+    var awayRtsp by remember { mutableStateOf(initial.awayRtspPort.toString()) }
+    val awayPorts = listOf(awayPort, awayRtsp).map { p -> p.toIntOrNull()?.takeIf { it in 1..65535 } }
     val k = initial.kind
     val portNumber = port.toIntOrNull()?.takeIf { it in 1..65535 }
     val hostError = host.isNotEmpty() && !isValidHost(host)
@@ -278,16 +282,31 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                     }
                     if (k == IntegrationKind.CAMERA) CameraFields(arabic, camProto, { camProto = it }, streamPath, { streamPath = it }, snapPath, { snapPath = it })
                     if (k == IntegrationKind.V720) V720Fields(arabic, v720Id, { v720Id = it }, pass) { pass = it }
+                    if (k == IntegrationKind.HIKVISION || k == IntegrationKind.DAHUA) {
+                        Text(if (arabic) "خارج المنزل (اختياري)" else "Away from home (optional)", style = MaterialTheme.typography.labelLarge)
+                        Text(
+                            if (arabic) "مع VPN إلى منزلك (Tailscale أو WireGuard في الراوتر) اترك هذا فارغاً: يعمل العنوان نفسه في كل مكان، وهو الأكثر أماناً. وإلا أدخل عنوان الراوتر من الإنترنت والمنافذ التي يوجّهها إلى المسجل. عندها لا يكون الفيديو مشفّراً وتكون حماية كلمة المرور ضعيفة."
+                            else "With a VPN into your home (Tailscale, or WireGuard in the router) leave this empty: the same address works everywhere, and that is the safest. Otherwise enter your router's internet address and the ports it forwards to the recorder. Then the video is not encrypted and the password only weakly protected.",
+                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedTextField(away, { away = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth(), isError = away.isNotEmpty() && !isValidHost(away),
+                            label = { Text(if (arabic) "عنوان الإنترنت" else "Internet address") }, placeholder = { Text("myhome.ddns.net") })
+                        if (away.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(awayPort, { awayPort = it.trim() }, singleLine = true, modifier = Modifier.weight(1f), isError = awayPorts[0] == null, label = { Text(if (arabic) "منفذ HTTP" else "HTTP port") })
+                            OutlinedTextField(awayRtsp, { awayRtsp = it.trim() }, singleLine = true, modifier = Modifier.weight(1f), isError = awayPorts[1] == null, label = { Text(if (arabic) "منفذ RTSP" else "RTSP port") })
+                        }
+                    }
                     if (k == IntegrationKind.ZIOT) HotspotFields(arabic, ZIOT_HOTSPOT_PREFIX, pass) { pass = it }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onDismiss) { Text(if (arabic) "إلغاء" else "Cancel") }
-                    Button(enabled = isValidHost(host) && portNumber != null, onClick = {
+                    Button(enabled = isValidHost(host) && portNumber != null && (away.isEmpty() || isValidHost(away) && null !in awayPorts), onClick = {
                         onSave(initial.copy(
                             name = name.trim().ifBlank { k.label(arabic) }, host = host, port = portNumber ?: k.defaultPort,
                             username = user, password = pass,
                             cameraProtocol = camProto, streamPath = streamPath.trim(), snapshotPath = snapPath.trim(),
                             v720DeviceId = normalizeV720DeviceId(v720Id),
+                            awayHost = away, awayPort = awayPorts[0] ?: 80, awayRtspPort = awayPorts[1] ?: 554,
                         ))
                     }) { Text(if (arabic) "حفظ والاتصال" else "Save & connect") }
                 }

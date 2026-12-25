@@ -2,11 +2,13 @@ package com.camhub.app.integration.camera
 
 import com.camhub.app.integration.camera.v720.ALaw
 import com.camhub.app.integration.int
+import com.camhub.app.integration.str
 import com.camhub.app.integration.net.TcpConnection
 import com.camhub.app.platform.currentTimeMillis
 import io.ktor.utils.io.readByteArray
 import io.ktor.utils.io.writeByteArray
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -34,6 +36,8 @@ internal object Dvrip {
     const val KEEP_ALIVE = 1006
     const val NAMES = 1048
     const val PTZ = 1400
+    const val ALARMS = 1500
+    const val ALARM = 1504
     const val START = 1410
     const val CLAIM = 1413
 
@@ -146,6 +150,20 @@ internal class DvripLink(private val conn: TcpConnection) {
 
     suspend fun keepAlive() = send(Dvrip.KEEP_ALIVE, JsonObject(mapOf("Name" to JsonPrimitive("KeepAlive"), "SessionID" to JsonPrimitive(sessionId))))
 
+    /** Channels are counted from 0. */
+    suspend fun listen(said: (Int, CameraAlarm) -> Unit): Unit = coroutineScope {
+        send(Dvrip.ALARMS, buildJsonObject { put("Name", ""); put("SessionID", sessionId) })
+        val alive = launch { while (true) { delay(15_000); keepAlive() } }
+        try {
+            while (true) {
+                val (m, json) = withTimeoutOrNull(60_000) { readJson() } ?: throw CameraHttpException("Camera not answering")
+                if (m.command == Dvrip.ALARM) dvripAlarm(json)?.let { said(it, CameraAlarm.MOTION) }
+            }
+        } finally {
+            alive.cancel()
+        }
+    }
+
     /** [command] like `DirectionUp`; the same one again with [start] = false ends it. */
     suspend fun turn(command: String, start: Boolean, channel: Int = 0) {
         ask(Dvrip.PTZ, "OPPTZControl") {
@@ -162,6 +180,11 @@ internal class DvripLink(private val conn: TcpConnection) {
         val OK = setOf(100, 515)
         const val MAX_BODY = 4 * 1024 * 1024
     }
+}
+
+/** The camera where something begins to move. */
+internal fun dvripAlarm(json: JsonObject?): Int? = (json?.get("AlarmInfo") as? JsonObject)?.let { a ->
+    a.int("Channel")?.takeIf { a.str("Status") == "Start" && a.str("Event")?.let { e -> "Motion" in e || "Human" in e } == true }
 }
 
 internal suspend fun <T> withDvrip(url: String, block: suspend (DvripLink) -> T): T {

@@ -15,7 +15,7 @@ For phones and tablets with Android 8 or newer · English and Arabic · free
 |:---:|:---:|:---:|
 | <img src="docs/images/cameras.jpg" width="250" alt="Five cameras on one screen, all live"> | <img src="docs/images/action.jpg" width="250" alt="One camera: live picture on top, buttons and options below"> | <img src="docs/images/baby.jpg" width="250" alt="Arrow keys that turn the camera, and a day and night switch"> |
 | <img src="docs/images/automatic.jpg" width="250" alt="Motion alerts, timed recording and time-lapse switched on"> | <img src="docs/images/update.jpg" width="250" alt="A card offers a new version of the app"> | <img src="docs/images/arabic.jpg" width="250" alt="The app in Arabic, from right to left"> |
-| <img src="docs/images/recorder.jpg" width="250" alt="Seven cameras of one recorder on one screen"> | | |
+| <img src="docs/images/recorder.jpg" width="250" alt="Seven cameras of one recorder on one screen"> | <img src="docs/images/recordings.jpg" width="250" alt="A day of recordings as a line"> | <img src="docs/images/doorbell.jpg" width="250" alt="Doorbell alerts switched on"> |
 
 <sub>Real screens of the app. The camera pictures in them are drawings.</sub>
 
@@ -50,7 +50,8 @@ Stuck? The [guide](docs/guide.md#when-something-does-not-work) has short answers
 |---|---|
 | 🏠 Home cameras | Tapo, Hikvision, Dahua, Reolink (plugged in), and most cameras with "ONVIF" on the box. Some only show the live picture |
 | 🏠 Cameras used with these apps | XMEye, iCSee, EseeCloud, IP Pro |
-| 📼 Recorders (DVR, NVR, XVR) | Hikvision (the app Hik-Connect), Dahua, Amcrest, Lorex, Uniview, Reolink, XMEye, EseeCloud, and most others with "ONVIF" or "RTSP". All connected cameras appear at once, at home on your own Wi-Fi. [How to](docs/guide.md#connect-a-recorder-dvr-or-nvr) |
+| 📼 Recorders (DVR, NVR, XVR) | Hikvision (the app Hik-Connect), Dahua, Amcrest, Lorex, Uniview, Reolink, XMEye, EseeCloud, and most others with "ONVIF" or "RTSP". All connected cameras appear at once. Hikvision and Dahua also show their recordings and work away from home. [How to](docs/guide.md#connect-a-recorder-dvr-or-nvr) |
+| 🔔 Door cameras | DoorBird, Reolink, Hikvision, Dahua, Amcrest, and others with "ONVIF". Your phone tells you when somebody rings. Ring, Nest and Blink do not work yet. [How to](docs/guide.md#door-cameras) |
 | 🔎 Tiny battery cameras | V720, A9, X5, Z-IOT CAM, LookCam, YsxLite, FtyCamPro |
 | 🏔️ Action cameras | GoPro HERO5, HERO7, HERO9, SJCAM SJ8 Pro, Xiaomi Yi, HTC RE |
 | 📷 Photo cameras | Sony Alpha, RX, HX, QX with Smart Remote |

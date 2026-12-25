@@ -6,6 +6,7 @@ import com.camhub.app.platform.currentTimeMillis
 import io.ktor.utils.io.readByteArray
 import io.ktor.utils.io.writeByteArray
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -25,6 +26,8 @@ internal object Reolink {
     const val VIDEO = 3
     const val VIDEO_STOP = 4
     const val PTZ = 18
+    const val ALARMS = 31
+    const val ALARM = 33
     const val PING = 93
     const val HOST_CHANNEL = 250
 
@@ -111,6 +114,8 @@ internal class ReolinkLink(private val conn: TcpConnection) {
     private var key = ByteArray(0)
     var name: String? = null
         private set
+    var bell = false
+        private set
     /** How many cameras the recorder has room for; 1 = a camera. */
     var channels = 1
         private set
@@ -137,6 +142,7 @@ internal class ReolinkLink(private val conn: TcpConnection) {
         if (reply.status !in OK) throw CameraHttpException("The camera refused the login (${reply.status})")
         val info = xmlOf(reply.body, reply.channel)
         name = Reolink.xmlValue(info, "deviceName") ?: Reolink.xmlValue(info, "typeInfo")
+        bell = Reolink.xmlValue(info, "typeInfo")?.contains("doorbell", ignoreCase = true) == true
         channels = Reolink.xmlValue(info, "channelNum")?.toIntOrNull() ?: 1
     }
 
@@ -161,6 +167,21 @@ internal class ReolinkLink(private val conn: TcpConnection) {
         if (r != null && r.status !in OK) throw CameraHttpException("The camera can't do that (${r.status})")
     }
 
+    /** Channels are counted from 0. */
+    suspend fun listen(said: (Int, CameraAlarm) -> Unit): Unit = coroutineScope {
+        send(Reolink.ALARMS, "", Reolink.HOST_CHANNEL)
+        val alive = launch { while (true) { delay(20_000); ping() } }
+        try {
+            while (true) {
+                val m = withTimeoutOrNull(70_000) { Reolink.read(conn) } ?: throw CameraHttpException("Camera not answering")
+                if (m.command != Reolink.ALARM || m.short) continue
+                reolinkAlarms(xmlOf(m.body.copyOfRange(m.split, m.body.size), m.channel)).forEach { (c, a) -> said(c, a) }
+            }
+        } finally {
+            alive.cancel()
+        }
+    }
+
     /** Next piece of the media stream; other messages are passed over. */
     suspend fun media(): ByteArray {
         while (true) {
@@ -180,6 +201,16 @@ internal class ReolinkLink(private val conn: TcpConnection) {
         const val XML = "<?xml version=\"1.0\" encoding=\"UTF-8\" ?>\n"
         val OK = setOf(200, 201, 300)
     }
+}
+
+/** "MD" is motion, "visitor" the bell; people and cars come in a field of their own. */
+internal fun reolinkAlarms(xml: String): List<Pair<Int, CameraAlarm>> = Onvif.elements(xml, "AlarmEvent").flatMap { e ->
+    val channel = Reolink.xmlValue(e.inner, "channelId")?.toIntOrNull() ?: return@flatMap emptyList()
+    val status = Reolink.xmlValue(e.inner, "status").orEmpty()
+    listOfNotNull(
+        CameraAlarm.RING.takeIf { "visitor" in status },
+        CameraAlarm.MOTION.takeIf { "MD" in status || Reolink.xmlValue(e.inner, "AItype").let { !it.isNullOrBlank() && it != "none" } },
+    ).map { channel to it }
 }
 
 internal suspend fun <T> withReolink(url: String, block: suspend (ReolinkLink) -> T): T {

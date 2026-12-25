@@ -46,6 +46,7 @@ data class CameraEndpoints(
     val ptz: OnvifPtz? = null,
     /** Which camera of a recorder, from 1. */
     val number: Int = 1,
+    val events: OnvifEvents? = null,
 )
 
 /** Common paths used by cheap Wi-Fi cameras, ESP32-CAM, IP Webcam (Android), Foscam, Hikvision, Dahua… */
@@ -67,7 +68,7 @@ class OnvifClient(
 
     private val serviceHost = hostPortOf(deviceServiceUrl)?.first
 
-    suspend fun call(url: String, body: String, authenticated: Boolean = true): String {
+    suspend fun call(url: String, body: String, authenticated: Boolean = true, header: String = "", waitMs: Long = 5_000): String {
         // The WS-Security token (a salted hash of the password) only goes to the camera we were pointed at.
         val sameHost = hostPortOf(url)?.first.equals(serviceHost, ignoreCase = true)
         val security = if (authenticated && sameHost && username.isNotBlank()) {
@@ -76,8 +77,8 @@ class OnvifClient(
         } else ""
         val r = http.withoutRedirects().post(url) {
             contentType(ContentType("application", "soap+xml").withParameter("charset", "utf-8"))
-            setBody(Onvif.envelope(body, security))
-            timeout { requestTimeoutMillis = 5_000; connectTimeoutMillis = 3_000 }
+            setBody(Onvif.envelope(body, security + header))
+            timeout { requestTimeoutMillis = waitMs; socketTimeoutMillis = waitMs; connectTimeoutMillis = 3_000 }
         }
         val text = r.bodyAsText()
         Onvif.checkFault(text)
@@ -110,8 +111,11 @@ class OnvifClient(
         // Once more, alone, unless it said no: busy recorders leave some out.
         val all = first.mapIndexed { i, r -> if (r.isSuccess || sources.size == 1 || r.exceptionOrNull() is OnvifFault) r else of(i) }
         val found = all.mapNotNull { it.getOrNull() }.ifEmpty { throw all.first().exceptionOrNull()!! }
-        if (found.size > 1) found.mapNotNullTo(mutableSetOf()) { e -> e.snapshotUrl?.let(::hostPortOf) }.forEach { (h, p) -> DigestHosts.addRecorder("$h:$p") }
-        return found
+        if (found.size > 1) found.mapNotNullTo(mutableSetOf()) { e -> e.snapshotUrl?.let(::hostPortOf) }.forEach { (h, p) -> DigestHosts.addRecorder("$h:$p"); DigestHosts.forgetRefusal("$h:$p") }
+        // Which camera of a recorder an event is about is told in too many ways.
+        val events = capabilities?.let(Onvif::parseEventsXAddr)?.takeIf { found.size == 1 } ?: return found
+        val bell = runCatchingCancellable { call(events, Onvif.GET_EVENT_PROPERTIES) }.getOrNull()?.let { t -> listOf("visitor", "doorbell").any { it in t.lowercase() } } == true
+        return listOf(found[0].copy(events = OnvifEvents(this, events, bell)))
     }
 
     private suspend fun endpoints(media: String, profiles: List<OnvifProfile>, ptzUrl: String?): CameraEndpoints {
@@ -141,7 +145,7 @@ class CameraIntegration(
     config: IntegrationConfig,
     logger: DebugLogger,
     private val http: HttpClient,
-    private val tcpProbe: suspend (host: String, port: Int) -> Boolean = ::defaultTcpProbe,
+    private val tcpProbe: suspend (host: String, port: Int) -> Boolean = ::tcpAnswers,
 ) : PollingIntegration(config, logger, intervalMs = 20_000) {
 
     private var endpoints: List<CameraEndpoints>? = null
@@ -150,11 +154,14 @@ class CameraIntegration(
     private val base = "http://${config.host}${if (config.port == 80) "" else ":${config.port}"}"
 
     private var extrasJob: Job? = null
+    private var alarms: AlarmSource? = null
 
     private suspend fun drop() {
         extrasJob?.cancelAndJoin()
         extrasJob = null
         endpoints?.forEach { e -> e.ptz?.let { PtzCameras.unregister(idOf(e), it) } }
+        alarms?.let { CameraAlarms.unregister(deviceId, it) }
+        alarms = null
         endpoints = null
     }
 
@@ -169,6 +176,7 @@ class CameraIntegration(
             it.forEach { e ->
                 log("${config.name}: ${e.streamKind} ${redactCredentials(e.streamUrl ?: e.snapshotUrl ?: "")}")
                 e.ptz?.let { ptz -> PtzCameras.register(idOf(e), ptz) }
+                e.events?.let { ev -> alarms = AlarmLine { said -> ev.listen { said(1, it) } }.of(1, ev.rings).also { CameraAlarms.register(deviceId, it) } }
             }
         }
         // stop() may have run on another thread while we were registering.
@@ -297,10 +305,10 @@ class CameraIntegration(
         }
         val snap = explicitSnapshot()?.let(::http) ?: o?.snapshotUrl ?: firstSnapshot(snapshotCandidates)
         return listOf(when {
-            mjpeg != null -> CameraEndpoints(mjpeg, CameraStreamKind.MJPEG, snap, hasAudio = false, model = o?.model, ptz = o?.ptz)
-            explicit?.startsWith("rtsp://") == true -> CameraEndpoints(rtsp(explicit), CameraStreamKind.RTSP, snap, hasAudio = o?.hasAudio, ptz = o?.ptz)
+            mjpeg != null -> CameraEndpoints(mjpeg, CameraStreamKind.MJPEG, snap, hasAudio = false, model = o?.model, ptz = o?.ptz, events = o?.events)
+            explicit?.startsWith("rtsp://") == true -> CameraEndpoints(rtsp(explicit), CameraStreamKind.RTSP, snap, hasAudio = o?.hasAudio, ptz = o?.ptz, events = o?.events)
             o?.streamUrl != null -> o.copy(snapshotUrl = snap)
-            snap != null -> CameraEndpoints(null, CameraStreamKind.SNAPSHOT, snap, hasAudio = false, ptz = o?.ptz)
+            snap != null -> CameraEndpoints(null, CameraStreamKind.SNAPSHOT, snap, hasAudio = false, ptz = o?.ptz, events = o?.events)
             explicit == null && onvifAuthError != null -> throw onvifAuthError
             explicit == null && config.username.isBlank() && rtspWantsLogin(rtsp("/")) -> throw LoginRefusedException("The camera asks for a password")
             tcpProbe(config.host, CameraPaths.RTSP_PORT) || explicit == null && tcpProbe(config.host, 8554) -> return rtspCameras(explicit)
@@ -325,7 +333,7 @@ class CameraIntegration(
     }
 }
 
-private suspend fun defaultTcpProbe(host: String, port: Int): Boolean {
+internal suspend fun tcpAnswers(host: String, port: Int): Boolean {
     val c = TcpConnector()
     return try {
         withTimeoutOrNull(1_500) { runCatchingCancellable { c.connect(host, port).close(); true }.getOrDefault(false) } ?: false

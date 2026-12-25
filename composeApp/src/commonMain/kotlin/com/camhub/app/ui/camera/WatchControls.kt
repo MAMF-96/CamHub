@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.camhub.app.guard.CameraWatch
 import com.camhub.app.guard.TIMELAPSE_SECONDS
+import com.camhub.app.integration.camera.CameraAlarms
 import com.camhub.app.integration.camera.watchMode
 import com.camhub.app.model.SmartDevice
 import com.camhub.app.presentation.CamHubViewModel
@@ -41,17 +42,27 @@ fun WatchControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onNotice
     val scope = rememberCoroutineScope()
     val hint = MaterialTheme.colorScheme.onSurfaceVariant
     fun set(f: (CameraWatch) -> CameraWatch) = vm.updateWatch(d.id, f)
+    val own by remember(d.id) { CameraAlarms.observe(d.id) }.collectAsState(CameraAlarms.get(d.id))
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (d.isOnline && d.watchMode() == null && !w.active) {
+        if (own?.rings == true || w.ring) SwitchRow(
+            if (arabic) "جرس الباب" else "Doorbell",
+            if (arabic) "إشعار مع صورة عندما يضغط أحد الجرس." else "A notification with a picture when somebody rings.",
+            w.ring,
+        ) { on -> set { it.copy(ring = on) } }
+        if (own != null || w.told) SwitchRow(
+            if (arabic) "تنبيهات من الكاميرا أو المسجل" else "Alerts from the camera or recorder",
+            if (arabic) "تكتشف الكاميرا أو المسجل الحركة بنفسه؛ أخف على البطارية. يجب تشغيل كشف الحركة هناك." else "It finds the motion itself, which saves the phone's battery. Motion detection has to be on there.",
+            w.told,
+        ) { on -> set { it.copy(told = on) } }
+        if (d.isOnline && d.watchMode() == null && !w.watches) {
             Text(
                 if (arabic) "غير متاحة لهذه الكاميرا: تعطي فيديو RTSP فقط بلا لقطات." else "Not available for this camera: it only gives RTSP video, no snapshots.",
                 style = MaterialTheme.typography.bodySmall, color = hint,
             )
-            return@Column
-        }
+        } else {
         SwitchRow(
             if (arabic) "تنبيه الحركة" else "Motion alerts",
-            if (arabic) "إشعار مع حفظ مقطع فيديو عند كل حركة." else "A notification and a saved clip whenever something moves.",
+            if (arabic) "ينظر الهاتف إلى الصورة طوال الوقت: إشعار مع حفظ مقطع فيديو عند كل حركة." else "The phone watches the picture: a notification and a saved clip whenever something moves.",
             w.motion,
         ) { on -> set { it.copy(motion = on) } }
         if (w.motion) SegmentedTabs(
@@ -84,6 +95,7 @@ fun WatchControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onNotice
                     onNotice(r?.toNotice(arabic, if (arabic) "الفيديو" else "Time-lapse") ?: CaptureNotice(if (arabic) "لا توجد صور كافية بعد" else "Not enough pictures yet"))
                 }
             }) { Text(if (arabic) "احفظ الآن" else "Save now") }
+        }
         }
         if (w.active) {
             Text(

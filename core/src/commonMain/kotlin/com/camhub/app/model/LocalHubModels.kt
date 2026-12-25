@@ -67,6 +67,10 @@ data class IntegrationConfig(
     val v720DeviceId: String = "",
     /** PV (Novatek) only: TCP port of the camera's event socket (3333 on real cameras; tests point it elsewhere). */
     val pvEventPort: Int = 3333,
+    /** Recorders only: address and ports of the router that leads to it from outside. Blank = only at home. */
+    val awayHost: String = "",
+    val awayPort: Int = 80,
+    val awayRtspPort: Int = 554,
     val enabled: Boolean = true,
 )
 

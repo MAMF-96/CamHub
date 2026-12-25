@@ -33,13 +33,14 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
 open class CameraHttpException(message: String) : Exception(message)
+internal class HttpStatusException(val status: Int) : CameraHttpException("Camera answered HTTP $status")
 
 /** [runCatching] that never swallows coroutine cancellation (use for anything wrapping suspend calls). */
 inline fun <T> runCatchingCancellable(block: () -> T): Result<T> =
     try { Result.success(block()) } catch (e: CancellationException) { throw e } catch (e: Throwable) { Result.failure(e) }
 
 private fun statusError(code: HttpStatusCode): Nothing =
-    throw if (code == HttpStatusCode.Unauthorized) LoginRefusedException("Wrong camera username or password (HTTP 401)") else CameraHttpException("Camera answered HTTP ${code.value}")
+    throw if (code == HttpStatusCode.Unauthorized) LoginRefusedException("Wrong camera username or password (HTTP 401)") else HttpStatusException(code.value)
 
 // Copy-on-write list swapped with compare-and-set: safe from any thread, readers always see a complete list.
 @OptIn(ExperimentalAtomicApi::class)
@@ -74,14 +75,23 @@ internal object DigestHosts {
     private class Refusal(val login: String, val times: Int, val at: Long)
     private val refused = MutableStateFlow(emptyMap<String, Refusal>())
     private val accepted = MutableStateFlow(emptyMap<String, String>())
+    /** Reached over the internet: a Basic login would show everybody on the way the password. */
+    private val outside = MutableStateFlow(emptySet<String>())
+    fun addOutside(address: String) = outside.update { it + address }
+    fun checkBasic(address: String) { if (address in outside.value) throw CameraHttpException("It wants the password unprotected; so it is not sent. Switch on Digest there") }
     operator fun contains(address: String) = address in hosts.value
     fun add(address: String) = hosts.update { it + address }
 
     /** One login counts for all cameras of a recorder, and a few wrong ones lock it: after a refusal the same is not sent again for a while. */
-    fun addRecorder(address: String) { add(address); recorders.update { it + address }; refused.update { it - address } }
+    fun addRecorder(address: String) { add(address); recorders.update { it + address } }
+    fun forgetRefusal(address: String) = refused.update { it - address }
     fun addProbed(address: String) = probed.update { it + address }
 
-    fun onAnswer(address: String, login: String, status: Int) {
+    /** What a user may be kept from while the login is right. */
+    private val extra = listOf("alertStream", "callStatus", "eventManager", "ContentMgmt", "otionDetect", "storageDevice", "mediaFileFind", "/System/reboot")
+
+    fun onAnswer(address: String, login: String, status: Int, path: String) {
+        if (status == 401 && accepted.value[address] == login && extra.any { it in path }) return
         val recorder = address in recorders.value
         if (!recorder && address !in probed.value) return
         if (status in 200..299) { accepted.update { it + (address to login) }; refused.update { it - address } }
@@ -148,13 +158,13 @@ private suspend fun <T> askWithLogin(
             else null
             if (challenge != null || askFirst && attempt == 0 && user != null && r.status == HttpStatusCode.Unauthorized) LoginRetry(challenge)
             else {
-                if (user != null) DigestHosts.onAnswer(address, "$user:$password", r.status.value)
+                if (user != null) DigestHosts.onAnswer(address, "$user:$password", r.status.value, url)
                 Handled(block(r))
             }
         }
         if (result is LoginRetry && user != null) {
             val uri = runCatching { Url(url).fullPath }.getOrNull() ?: "/"
-            if (result.challenge != null) DigestHosts.add(address)
+            if (result.challenge != null) DigestHosts.add(address) else DigestHosts.checkBasic(address)
             digest = result.challenge?.let { DigestAuth.authorization(it, user, password, "GET", uri, secureRandomBytes(8).toHex()) }
             attempt++
             continue

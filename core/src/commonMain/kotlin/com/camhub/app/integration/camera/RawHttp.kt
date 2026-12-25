@@ -44,7 +44,7 @@ internal suspend fun <T> rawHttp(a: CameraAddress, method: String, path: String,
     result?.let { return it.getOrThrow() }
     val address = "${a.host}:${a.port}"
     DigestHosts.check(address, "${a.user}:${a.password}")
-    return once(authorizationFor(challenge.orEmpty(), a, method, path)) { c, h -> DigestHosts.onAnswer(address, "${a.user}:${a.password}", h.status); block(c, h) }
+    return once(authorizationFor(challenge.orEmpty(), a, method, path)) { c, h -> DigestHosts.onAnswer(address, "${a.user}:${a.password}", h.status, path); block(c, h) }
 }
 
 @OptIn(ExperimentalEncodingApi::class)
@@ -52,10 +52,22 @@ internal fun basicAuthorization(user: String, password: String) = "Basic " + Bas
 
 private fun authorizationFor(challenges: List<String>, a: CameraAddress, method: String, path: String): String =
     challenges.firstNotNullOfOrNull(DigestAuth::parseChallenge)?.let { DigestAuth.authorization(it, a.user, a.password, method, path, secureRandomBytes(8).toHex()) }
-        ?: basicAuthorization(a.user, a.password)
+        ?: basicAuthorization(a.user, a.password).also { DigestHosts.checkBasic("${a.host}:${a.port}") }
 
-/** The whole body of a small answer with a length. */
+/** The whole body of a small answer with a length, or in chunks. */
 internal suspend fun TcpConnection.readText(h: RawHttpHead): String {
+    if (h.header("transfer-encoding")?.lowercase() == "chunked") return withTimeoutOrNull(5_000) {
+        suspend fun line(): String { val sb = StringBuilder(); while (!sb.endsWith("\n")) { if (sb.length > 200) throw CameraHttpException("Unexpected answer"); sb.append((input.readByte().toInt() and 0xFF).toChar()) }; return sb.trim().toString() }
+        var all = ByteArray(0)
+        while (true) {
+            val n = line().substringBefore(';').trim().toIntOrNull(16) ?: throw CameraHttpException("Unexpected answer")
+            if (n == 0) break
+            if (n < 0 || all.size + n > 262_144) throw CameraHttpException("Answer too long")
+            all += input.readByteArray(n)
+            line()
+        }
+        all.decodeToString()
+    } ?: throw CameraHttpException("Camera not answering")
     val n = h.header("content-length")?.toIntOrNull() ?: 0
     if (n !in 0..262_144) throw CameraHttpException("Unexpected answer")
     return withTimeoutOrNull(5_000) { input.readByteArray(n).decodeToString() } ?: throw CameraHttpException("Camera not answering")

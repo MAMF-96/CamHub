@@ -1,5 +1,7 @@
 package com.camhub.app.guard
 
+import com.camhub.app.integration.camera.CameraAlarm
+import com.camhub.app.integration.camera.CameraAlarms
 import com.camhub.app.integration.camera.CameraFrame
 import com.camhub.app.integration.camera.runCatchingCancellable
 import com.camhub.app.media.AVI_MIME
@@ -21,6 +23,7 @@ import com.camhub.app.model.SmartDevice
 import com.camhub.app.platform.SystemNotifier
 import com.camhub.app.platform.currentTimeMillis
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
@@ -35,6 +38,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -57,6 +64,7 @@ data class GuardStatus(
  * Watches cameras without anybody looking: motion alerts with a clip, recording at set hours, time-lapse, and deleting
  * old automatic videos. Works as long as the app's process lives (a foreground service keeps it alive while [active]).
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class CameraGuard(
     private val scope: CoroutineScope,
     private val store: GuardStore,
@@ -74,26 +82,21 @@ class CameraGuard(
     val status: StateFlow<Map<String, GuardStatus>> = _status.asStateFlow()
 
     /** Cameras that are added, not paused, and have something to do. */
-    private fun watched(s: GuardSettings, c: List<IntegrationConfig>): Set<String> {
+    private fun busy(s: GuardSettings, c: List<IntegrationConfig>): Map<String, CameraWatch> {
         val on = c.filter { it.enabled }.map { it.id }.toSet()
-        return s.cameras.filter { (id, w) -> w.active && id.substringBefore(':') in on }.keys
+        return s.cameras.filter { (id, w) -> w.active && id.substringBefore(':') in on }
     }
-    private val watched: StateFlow<Set<String>> = combine(store.settings, configs, ::watched)
-        .stateIn(scope, SharingStarted.Eagerly, watched(store.settings.value, configs.value))
+    private val busy: StateFlow<Map<String, CameraWatch>> = combine(store.settings, configs, ::busy)
+        .stateIn(scope, SharingStarted.Eagerly, busy(store.settings.value, configs.value))
 
     /** True while any camera is watched. Right from the first read: a restarted service decides by it whether to stay. */
-    val active: StateFlow<Boolean> = watched.map { it.isNotEmpty() }.stateIn(scope, SharingStarted.Eagerly, watched.value.isNotEmpty())
+    val active: StateFlow<Boolean> = busy.map { it.isNotEmpty() }.stateIn(scope, SharingStarted.Eagerly, busy.value.isNotEmpty())
 
     private val lapses = LapseRecorder(store)
 
     fun start() {
-        scope.launch {
-            val jobs = HashMap<String, Job>()
-            watched.collect { ids ->
-                (jobs.keys - ids).forEach { id -> jobs.remove(id)?.cancelAndJoin(); _status.update { it - id } }
-                (ids - jobs.keys).forEach { id -> jobs[id] = scope.launch { watch(id) } }
-            }
-        }
+        each({ it.watches }, ::watch) { id -> _status.update { it - id } }
+        each({ it.listens }, ::listen)
         // A time-lapse switched off, or whose camera was removed (maybe while the app was closed), becomes a video.
         scope.launch {
             combine(store.settings, configs) { s, c ->
@@ -102,6 +105,43 @@ class CameraGuard(
             }.distinctUntilChanged().collect { it.forEach { id -> finishTimelapse(id) } }
         }
         scope.launch { while (true) { deleteOld(); delay(3_600_000) } }
+    }
+
+    /** Runs [work] for the cameras that [want] it, as long as they do. */
+    private fun each(want: (CameraWatch) -> Boolean, work: suspend (String) -> Unit, ended: (String) -> Unit = {}) = scope.launch {
+        val jobs = HashMap<String, Job>()
+        busy.map { m -> m.filterValues(want).keys }.distinctUntilChanged().collect { ids ->
+            (jobs.keys - ids).forEach { id -> jobs.remove(id)?.cancelAndJoin(); ended(id) }
+            (ids - jobs.keys).forEach { id -> jobs[id] = scope.launch { work(id) } }
+        }
+    }
+
+    /** What the camera tells by itself. No pictures are fetched until it does. */
+    private suspend fun listen(id: String) {
+        val last = HashMap<CameraAlarm, Long>()
+        CameraAlarms.observe(id).flatMapLatest { it?.alarms ?: emptyFlow() }.collect { alarm ->
+            val cfg = store.settings.value.cameras[id] ?: return@collect
+            val now = currentTimeMillis()
+            if (!(if (alarm == CameraAlarm.RING) cfg.ring else cfg.told) || now - (last[alarm] ?: 0) < (if (alarm == CameraAlarm.RING) times.ringEveryMs else times.alertEveryMs)) return@collect
+            last[alarm] = now
+            scope.launch { runCatchingCancellable { told(id, alarm, now) } }
+        }
+    }
+
+    private suspend fun told(id: String, alarm: CameraAlarm, now: Long) {
+        val d = cameras.value.firstOrNull { it.id == id }
+        val name = d?.name ?: "camera"
+        val ar = arabic()
+        val time = dateStamp(now).substringAfter(' ')
+        fun show(picture: ByteArray?) = notifier.notify(
+            if (alarm == CameraAlarm.RING) (if (ar) "شخص عند الباب: $name" else "Somebody at the door: $name") else if (ar) "حركة: $name" else "Motion: $name",
+            if (ar) "الساعة $time" else "At $time", tag = (if (alarm == CameraAlarm.RING) "ring:" else "motion:") + id, image = picture,
+        )
+        // Nobody waits at the door for a picture.
+        if (alarm == CameraAlarm.RING) show(null)
+        val shot = d?.let(frames)?.let { f -> withTimeoutOrNull(8_000) { f.filterIsInstance<CameraFrame.Picture>().first() } }?.jpeg
+        if (shot != null) show(finishedJpeg(shot, lookOf(id), now.takeIf { store.settings.value.stamp }))
+        else if (alarm != CameraAlarm.RING) show(null)
     }
 
     /** Turns the pictures collected so far into a video; the next picture starts a new one. Null when there was nothing to save. */
@@ -263,6 +303,7 @@ class GuardTimes(
     val afterMotionMs: Long = 10_000,
     val longestMotionMs: Long = 300_000,
     val alertEveryMs: Long = 60_000,
+    val ringEveryMs: Long = 10_000,
     /** Timed recording is cut into parts, so a phone switched off loses minutes, not the day. */
     val partMs: Long = 600_000,
 )

@@ -72,6 +72,8 @@ abstract class RawCameraIntegration(config: IntegrationConfig, logger: DebugLogg
 
     protected fun offer(p: CameraPtz, channel: Int = 0) { idOf(channel).let { id -> if (id !in ptz) { ptz[id] = p; PtzCameras.register(id, p) } } }
     protected fun offer(e: ExtraCamera, channel: Int = 0) { idOf(channel).let { id -> if (id !in extras) { extras[id] = e; CameraExtras.register(id, e) } } }
+    private val alarms = mutableMapOf<String, AlarmSource>()
+    protected fun offer(a: AlarmSource, channel: Int = 0) { idOf(channel).let { id -> if (id !in alarms) { alarms[id] = a; CameraAlarms.register(id, a) } } }
     protected val offered get() = cameraId in extras
 
     /** Names for [count] cameras, where the recorder has none. */
@@ -93,6 +95,7 @@ abstract class RawCameraIntegration(config: IntegrationConfig, logger: DebugLogg
         super.stop()
         ptz.forEach { (id, p) -> PtzCameras.unregister(id, p) }; ptz.clear()
         extras.forEach { (id, e) -> CameraExtras.unregister(id, e) }; extras.clear()
+        alarms.forEach { (id, a) -> CameraAlarms.unregister(id, a) }; alarms.clear()
     }
 
     override suspend fun send(device: SmartDevice, command: DeviceCommand): Result<Unit> = Result.failure(UnsupportedOperationException("Not supported"))
@@ -167,6 +170,8 @@ class JieliIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
 }
 
 class DvripIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "dvrip", intervalMs = 15_000) {
+    private val line = AlarmLine { said -> withDvrip(url) { it.listen(said) } }
+
     override suspend fun check() {
         channels = withDvrip(url) { l -> numbered(l.channels, if (l.channels > 1) l.channelNames() else emptyList()) }
         offerQuality()
@@ -178,7 +183,7 @@ class DvripIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
                 withDvrip(url) { it.turn(way, start = true, channel = c) }
             }
             override suspend fun stop() { moving?.let { way -> withDvrip(url) { it.turn(way, start = false, channel = c) } } }
-        }, c) }
+        }, c); offer(line.of(c, rings = false), c) }
     }
 
     // Whether it has a microphone only shows once it is heard.
@@ -189,14 +194,16 @@ class DvripIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCame
 
 class ReolinkIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCameraIntegration(config, logger, "reolink", intervalMs = 30_000) {
     private var model: String? = null
+    private var bell = false
+    private val line = AlarmLine { said -> withReolink(url) { it.listen(said) } }
 
     override suspend fun check() {
-        withReolink(url) { model = it.name; channels = numbered(it.channels) }
+        withReolink(url) { model = it.name; bell = it.bell; channels = numbered(it.channels) }
         offerQuality()
         each.forEach { ch -> offer(object : CameraPtz {
             override suspend fun move(pan: Float, tilt: Float, zoom: Float) { NAMES[ptzDirection(pan, tilt, zoom) ?: return stop()].let { c -> withReolink(url) { it.turn(c, ch) } } }
             override suspend fun stop() = withReolink(url) { it.turn("stop", ch) }
-        }, ch) }
+        }, ch); offer(line.of(ch, bell), ch) }
     }
 
     override fun camera() = super.camera().copy(model = model)
@@ -304,9 +311,15 @@ class EseeIntegration(config: IntegrationConfig, logger: DebugLogger) : RawCamer
 class DoorBirdIntegration(config: IntegrationConfig, logger: DebugLogger, private val http: HttpClient) : RawCameraIntegration(config, logger, "doorbird", intervalMs = 30_000) {
     private var model: String? = null
     private var talk: CameraTalk? = null
+    private val line = AlarmLine { said ->
+        endlessText(http, DoorBird.base(url) + "/bha-api/monitor.cgi?ring=doorbell,motionsensor", config.host, "\n") { l ->
+            if (l.trim() == "doorbell:H") said(0, CameraAlarm.RING) else if (l.trim() == "motionsensor:H") said(0, CameraAlarm.MOTION)
+        }
+    }
 
     override suspend fun check() {
         model = DoorBird.model(http, url, config.host)
+        offer(line.of(0, rings = true))
         if (talk == null) talk = doorBirdTalk(url).also { CameraTalks.register(cameraId, it) }
         if (!offered) {
             val controls = listOf(ExtraControl.Action("light", "Night light", "الضوء الليلي"))

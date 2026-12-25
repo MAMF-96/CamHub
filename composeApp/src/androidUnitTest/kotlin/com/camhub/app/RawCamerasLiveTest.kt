@@ -30,13 +30,18 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
+import com.camhub.app.integration.camera.CameraAlarm
+import com.camhub.app.integration.camera.CameraAlarms
+import com.camhub.app.integration.camera.RecordedCameras
+import com.camhub.app.integration.camera.RecorderDisk
+import kotlinx.datetime.LocalDate
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
@@ -312,11 +317,14 @@ class RawCamerasLiveTest {
     }
 
     @Test fun hikvisionRecorder() = live {
+        // The simulator remembers the other tests too.
+        val before = told("recorder").size
+        suspend fun asked() = told("recorder").drop(before)
         val added = hub.addFound(listOf(FoundCamera.of(FoundCameraKind.HIKVISION, "127.0.0.1", 8100, "Hikvision 127.0.0.1"), FoundCamera.of(FoundCameraKind.RTSP, "127.0.0.1", 554, "Camera 127.0.0.1"))).single()
         assertEquals(listOf(IntegrationKind.HIKVISION to 8100), hub.configs.map { it.kind to it.port })
         suspend fun refused() = withTimeout(20_000) { hub.integrations.first { l -> (l.single().health as? IntegrationHealth.Failed)?.wrongLogin == true } }
         refused()
-        assertEquals(emptyList(), told("recorder"), "no login sent before there is one")
+        assertEquals(emptyList(), asked(), "no login sent before there is one")
 
         hub.addIntegration(added.copy(username = "admin", password = "cam123"))
         val l = withTimeout(20_000) { hub.cameras.first { it.isNotEmpty() } }
@@ -326,11 +334,83 @@ class RawCamerasLiveTest {
         l.forEach { assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, it.snapshotUrl!!, credentialHost = it.ipAddress))) }
         extras(l[1]).set("quality", 1)
         assertEquals(listOf("101", "202", "1701"), hub.cameras.first { c -> c[1].streamUrl!!.endsWith("2") }.map { it.streamUrl!!.substringAfterLast('/') })
-        assertTrue(told("recorder").none { it == "basic" || it == "wrong" }, "${told("recorder")}")
+        assertTrue(asked().none { it == "basic" || it == "wrong" }, "${asked()}")
 
         hub.addIntegration(added.copy(username = "admin", password = "no"))
         refused()
-        assertEquals(1, told("recorder").count { it == "wrong" }, "a few wrong ones lock it")
+        assertEquals(1, asked().count { it == "wrong" }, "a few wrong ones lock it")
+    }
+
+    private suspend fun first(c: IntegrationConfig): List<SmartDevice> { hub.addIntegration(c); return withTimeout(20_000) { hub.cameras.first { it.isNotEmpty() } } }
+    private suspend fun alarm(d: SmartDevice) = withTimeout(15_000) { CameraAlarms.observe(d.id).first { it != null }!!.alarms.first() }
+
+    @Test fun recordingsAndMotionOfAHikvisionRecorder() = live {
+        val l = first(IntegrationConfig("", IntegrationKind.HIKVISION, "Home", "127.0.0.1", port = 8100, username = "admin", password = "cam123"))
+        val r = assertNotNull(RecordedCameras.get(l[0].id))
+        val day = LocalDate(2026, 3, 1)
+        val parts = r.of(day)
+        assertEquals(listOf("00:00-06:30 false", "09:15:10-09:16 true", "18:40-18:42:30 true"), parts.map { "${it.from.time}-${it.to.time} ${it.event}" })
+        assertEquals("rtsp://admin:cam123@127.0.0.1:8554/Streaming/tracks/101/?starttime=20260301T091510Z&endtime=20260301T184230Z", r.play(parts[1].from, parts[2].to))
+        assertEquals(listOf(RecorderDisk(1863, null)), r.disks())
+
+        coroutineScope { listOf(l[1], l[2]).map { async { alarm(it) } }.forEach { assertEquals(CameraAlarm.MOTION, it.await()) } }
+        assertEquals(false, CameraAlarms.get(l[0].id)!!.rings)
+
+        val e = extras(l[0])
+        e.refresh()
+        e.set("motion", 1); e.set("sensitivity", 80)
+        assertEquals(listOf("quality", "motion", "sensitivity", "reboot"), e.controls.value.map { it.key })
+        assertEquals(true to 80, (e.controls.value[1] as ExtraControl.Toggle).on to (e.controls.value[2] as ExtraControl.Slider).value)
+        // One without that setting still has its picture quality.
+        extras(l[1]).let { it.refresh(); assertEquals(listOf("quality", "reboot"), it.controls.value.map { c -> c.key }) }
+        e.set("reboot")
+        assertEquals("PUT /ISAPI/System/reboot", told("recorder").last { it.startsWith("PUT") })
+        assertTrue(told("recorder").none { it == "basic" })
+    }
+
+    @Test fun recordingsAndMotionOfADahuaRecorder() = live {
+        val l = first(IntegrationConfig("", IntegrationKind.DAHUA, "Shop", "127.0.0.1", port = 8101, username = "admin", password = "cam123"))
+        val r = assertNotNull(RecordedCameras.get(l[0].id))
+        val parts = r.of(LocalDate(2026, 3, 1))
+        assertEquals(listOf("08:00-08:30 false", "12:00-12:30 true"), parts.map { "${it.from.time}-${it.to.time} ${it.event}" })
+        assertEquals(emptyList(), RecordedCameras.get(l[1].id)!!.of(LocalDate(2026, 3, 1)))
+        assertEquals("destroy&object=08137", told("dahua").last { "object=" in it })
+        assertTrue(r.play(parts[0].from, parts[1].to).endsWith("/cam/playback?channel=1&starttime=2026_03_01_08_00_00&endtime=2026_03_01_12_30_00"))
+        assertEquals(listOf(RecorderDisk(1024, null)), r.disks())
+        assertEquals(CameraAlarm.MOTION, alarm(l[1]))
+        assertEquals(CameraAlarm.RING, alarm(l[0]))
+        val e = extras(l[0])
+        e.set("motion", 1)
+        assertEquals(true, (e.controls.value.first { it.key == "motion" } as ExtraControl.Toggle).on)
+    }
+
+    @Test fun recorderAwayFromHome() = live {
+        val c = IntegrationConfig("", IntegrationKind.HIKVISION, "Home", "127.0.0.2", port = 8100, username = "admin", password = "cam123", awayHost = "127.0.0.1", awayPort = 8100, awayRtspPort = 10554)
+        val d = first(c).first()
+        assertEquals("rtsp://admin:cam123@127.0.0.1:10554/Streaming/Channels/101", d.streamUrl)
+        assertTrue(isJpeg(com.camhub.app.integration.camera.fetchSnapshot(http, d.snapshotUrl!!, credentialHost = d.ipAddress)))
+        // At home the way over the internet is left alone.
+        hub.addIntegration(hub.configs.single().copy(host = "127.0.0.1", awayHost = "127.0.0.2"))
+        withTimeout(20_000) { hub.cameras.first { l -> l.firstOrNull()?.streamUrl == "rtsp://admin:cam123@127.0.0.1:8554/Streaming/Channels/101" } }
+    }
+
+    /** Somebody else's network has another device at the recorder's address. */
+    @Test fun aStrangerDoesNotGetTheLogin() = live {
+        val before = told("dahua").size
+        val d = first(IntegrationConfig("", IntegrationKind.HIKVISION, "Home", "127.0.0.1", port = 8101, username = "admin", password = "cam123", awayHost = "127.0.0.1", awayPort = 8100, awayRtspPort = 10554)).first()
+        assertTrue(d.streamUrl!!.startsWith("rtsp://admin:cam123@127.0.0.1:10554/"))
+        assertTrue(told("dahua").drop(before).none { it == "basic" || it == "wrong" })
+    }
+
+    @Test fun camerasThatRing() = live {
+        val door = camera(IntegrationKind.DOORBIRD, 8095, "admin", "cam123")
+        assertEquals(CameraAlarm.RING, alarm(door))
+        assertEquals(true, CameraAlarms.get(door.id)!!.rings)
+        assertEquals(CameraAlarm.RING, alarm(camera(IntegrationKind.REOLINK, 9000, "admin", "cam123")))
+        assertEquals(CameraAlarm.MOTION, alarm(camera(IntegrationKind.DVRIP, 34567, "admin", "cam123")))
+        val onvif = camera(IntegrationKind.CAMERA, 8084, "admin", "cam123")
+        assertEquals(CameraAlarm.RING, alarm(onvif))
+        assertEquals(true, CameraAlarms.get(onvif.id)!!.rings)
     }
 
     @Test fun whatAnOlderVersionMadeOfARecorderIsReplaced() = live {

@@ -65,6 +65,7 @@ import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Rotate90DegreesCw
 import androidx.compose.material.icons.rounded.SdCard
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -101,6 +102,11 @@ import androidx.compose.ui.unit.sp
 import com.camhub.app.integration.camera.CameraExtras
 import com.camhub.app.integration.camera.CameraFileCards
 import com.camhub.app.integration.camera.CameraFiles
+import com.camhub.app.integration.camera.RecordedCameras
+import com.camhub.app.ui.camera.NativeVideoPlayer
+import com.camhub.app.ui.camera.RecordingsPanel
+import com.camhub.app.ui.camera.Replay
+import kotlinx.datetime.LocalTime
 import com.camhub.app.integration.camera.ExtraControl
 import com.camhub.app.integration.camera.PtzCameras
 import com.camhub.app.integration.camera.pv.PvCamera
@@ -194,6 +200,8 @@ private fun Page(
     var toSettings by remember(d.id) { mutableStateOf(0) }
     // Groups that are folded out.
     var opened by remember(d.id) { mutableStateOf(emptySet<String>()) }
+    var replay by remember(d.id) { mutableStateOf<Replay?>(null) }
+    var replayed by remember(replay) { mutableStateOf(0L) }
     var files by remember(d.id) { mutableStateOf<CameraFiles?>(null) }
     var newest by remember(d.id) { mutableStateOf<MediaItem?>(null) }
     var last by remember(d.id) { mutableStateOf<ImageBitmap?>(null) }
@@ -226,6 +234,7 @@ private fun Page(
 
     val pv by remember(d.id) { PvCameras.observe(d.id) }.collectAsState(PvCameras.get(d.id))
     val pvState = remember(pv) { pv?.state ?: MutableStateFlow(null) }.collectAsState().value
+    val recordings by remember(d.id) { RecordedCameras.observe(d.id) }.collectAsState(RecordedCameras.get(d.id))
     val card by remember(d.id) { CameraFileCards.observe(d.id) }.collectAsState(CameraFileCards.get(d.id))
     val ptz by remember(d.id) { PtzCameras.observe(d.id) }.collectAsState(PtzCameras.get(d.id))
     val extra by remember(d.id) { CameraExtras.observe(d.id) }.collectAsState(CameraExtras.get(d.id))
@@ -285,7 +294,7 @@ private fun Page(
         else if (!MediaLibrary.canOpen || !MediaLibrary.open(item)) notice = CaptureNotice(t("No app on this phone opens ", "لا تطبيق على هذا الهاتف يفتح ") + item.name, isError = true)
     }
 
-    SystemBackHandler { if (full) toggleFull() else onClose() }
+    SystemBackHandler { if (full) toggleFull() else if (replay != null) replay = null else onClose() }
 
     // A quick drop mends itself: only what lasts is worth a word over a good picture.
     val error = feed?.error
@@ -334,12 +343,21 @@ private fun Page(
     fun Picture(modifier: Modifier) = Box(modifier) {
         CompositionLocalProvider(LocalNightBoost provides boost) {
             val zoomed = Modifier.fillMaxSize().zoomable(d.id)
-            if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted)
+            val r = replay
+            if (r != null) key(r) { NativeVideoPlayer(r.url, muted, zoomed, onPosition = { replayed = it }) }
+            else if (feed != null) CameraFeedView(feed, zoomed, quiet = feed.frame != null) else CameraView(d, zoomed, muted = muted)
         }
         if (flash.value > 0f) Box(Modifier.fillMaxSize().background(Color.White.copy(alpha = flash.value)))
         // Below the name, which lies on the picture then.
         val badge = Modifier.align(Alignment.TopCenter).padding(top = if (full) 66.dp else 10.dp)
         RecordingBadge(recorder, arabic, badge)
+        replay?.let { r ->
+            val at = LocalTime.fromSecondOfDay((r.from.time.toSecondOfDay() + replayed / 1000).coerceAtMost(86_399).toInt())
+            Text(
+                t("Recording", "تسجيل") + " ${r.from.date} $at", badge.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+            )
+        }
         if (feed == null && pvState?.recording == true) Text(
             "● REC " + pvElapsed(pvState), badge.clip(RoundedCornerShape(12.dp)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 10.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
@@ -392,6 +410,7 @@ private fun Page(
             // Opens the files at once: there is nothing else to it.
             Fold(t("SD card", "بطاقة SD"), Icons.Rounded.SdCard, null, null, { files = c }, enabled = d.isOnline && (pv == null || pvState?.connected == true)) { }
         }
+        recordings?.let { r -> Group("recordings", t("Recordings", "التسجيلات"), Icons.Rounded.VideoLibrary, t("On the recorder", "على المسجل")) { RecordingsPanel(r, replay, replayed / 1000, arabic) { replay = it } } }
         Group("auto", t("Automatic", "تلقائي"), Icons.Rounded.NotificationsActive, if (watching) t("On", "يعمل") else t("Off", "متوقف")) { WatchControls(d, vm, arabic, onNotice = ::tell) }
         if (v720) {
             V720(V720Part.DETECTION, Icons.Rounded.NotificationsActive); V720(V720Part.CARD, Icons.Rounded.SdCard); V720(V720Part.TALK, Icons.Rounded.Mic)
@@ -557,6 +576,7 @@ private fun extraIcon(c: ExtraControl): ImageVector = when {
     c.key == "sleep" -> Icons.Rounded.PowerSettingsNew
     c.key == "reboot" -> Icons.Rounded.RestartAlt
     c.key == "timelapse" -> Icons.Rounded.Timelapse
+    c.key == "motion" -> Icons.Rounded.NotificationsActive
     c.key == "FLIP" -> Icons.Rounded.FlipCameraAndroid
     c.key == "locate" -> Icons.AutoMirrored.Rounded.VolumeUp
     c.key == "ir" || "night" in c.key -> Lucide.Moon

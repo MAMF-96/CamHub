@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,7 +75,7 @@ private object SharedPlayers {
         val item = MediaItem.fromUri(url)
         if (url.startsWith("rtsp://", ignoreCase = true)) {
             // RTSP over TCP: far more reliable through Wi-Fi/NAT than UDP.
-            setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8_000).createMediaSource(item))
+            setMediaSource(RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(8_000).setSocketFactory(PlaybackSockets).createMediaSource(item))
         } else {
             setMediaItem(item)
         }
@@ -85,7 +86,7 @@ private object SharedPlayers {
 
 @OptIn(UnstableApi::class)
 @Composable
-actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean) {
+actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fallbackSnapshotUrl: String?, paused: Boolean, onPosition: ((Long) -> Unit)?) {
     val context = LocalContext.current
     var error by remember(url) { mutableStateOf<String?>(null) }
     var buffering by remember(url) { mutableStateOf(true) }
@@ -127,6 +128,8 @@ actual fun NativeVideoPlayer(url: String, muted: Boolean, modifier: Modifier, fa
         if (paused) { pl.stop(); error = null }
         else if (pl.playbackState == Player.STATE_IDLE) { pl.prepare(); pl.play() }
     }
+    val tell by rememberUpdatedState(onPosition)
+    LaunchedEffect(p, onPosition != null) { while (p != null && onPosition != null) { if (p.playbackState == Player.STATE_READY) tell?.invoke(p.currentPosition); delay(500) } }
     // Auto-retry after network hiccups (camera rebooted, Wi-Fi roam…).
     LaunchedEffect(p, error, attempt, paused) {
         if (p != null && error != null && !paused) { delay(5_000); p.prepare(); attempt++ }

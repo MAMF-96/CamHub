@@ -40,7 +40,12 @@ One entry gives one camera per channel. None was ever tried on a real recorder, 
 
 - Known RTSP patterns: Hikvision, Dahua, Uniview, TVT, Reolink, Raysharp / older Swann, Xiongmai / Longse, Hanwha, Axis, GeoVision. They come from community lists.
 - Another pattern: protocol RTSP and a stream path with `{n}` for the number of the camera, for example `/live/ch{n}/main`. With a port of its own: `rtsp://192.168.1.60:8554/ch{n}`.
-- HTTP and RTSP have to be on in the recorder. Recordings on it are not shown.
+- HTTP and RTSP have to be on in the recorder.
+- Recordings (Hikvision `ContentMgmt/search` and `Streaming/tracks`, Dahua `mediaFileFind` and `cam/playback`) play over RTSP in the recorder's own time. No download: recorders hand out files that phones cannot play.
+- Settings: motion detection (Hikvision also sensitivity), restart, disk state. Hidden from users without the right to them.
+- Alarms by the device itself: Hikvision `alertStream` (and `callStatus` of door stations), Dahua `eventManager`, ONVIF PullPoint (single cameras only), Reolink, XMEye, DoorBird `monitor.cgi`.
+- Away address: tried when the home address does not answer. A login without Digest is refused there.
+- VPN: on another Wi-Fi the app only uses a VPN that names a home network in its routes (`192.168.1.0/24`), not one with a default route alone.
 - Wrong passwords: at most a few are sent, then the same one not again for 10 minutes.
 
 ## IP, ONVIF and MJPEG

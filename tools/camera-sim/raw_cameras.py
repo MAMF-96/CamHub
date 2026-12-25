@@ -178,7 +178,9 @@ def dvrip(sk):
             elif cmd == 1048: send(1049, json.dumps({"Name": "ChannelTitle", "ChannelTitle": ["Shop", "", "Store"], "Ret": 100}).encode() + b"\n\0")
             elif cmd == 1410: threading.Thread(target=guarded, args=(lambda _: film(), sk), daemon=True).start()
             elif cmd == 1400: STATE["dvrip"].append("%s %d" % (o["OPPTZControl"]["Command"], o["OPPTZControl"]["Parameter"]["Preset"])); send(1401, b'{"Ret":100}\n\0')
-            else: send(cmd + 1, b'{"Ret":100}\n\0')
+            else:
+                send(cmd + 1, b'{"Ret":100}\n\0')
+                if cmd == 1500: send(1504, b'{"AlarmInfo":{"Channel":0,"Event":"VideoMotion","Status":"Start"},"Name":"AlarmInfo"}\n\0')
     finally: live["on"] = False
 
 # ---------------------------------------------------------------- Reolink
@@ -218,6 +220,7 @@ def reolink(sk):
                 STATE["reolink"].append(cmd)
                 if cmd == 3: STATE["reolink"].append(("small" if h[13] else "main") + (" %d" % h[12] if many else "")); threading.Thread(target=guarded, args=(lambda _: film(), sk), daemon=True).start()
                 elif cmd != 4: send(cmd, b"")
+                if cmd == 31: send(33, scramble(b'<?xml version="1.0" encoding="UTF-8" ?>\n<body>\n<AlarmEventList version="1.1">\n<AlarmEvent version="1.1">\n<channelId>0</channelId>\n<status>visitor</status>\n<AItype>people</AItype>\n</AlarmEvent>\n</AlarmEventList>\n</body>\n', 250), channel=250)
     finally: live["on"] = False
 
 # ---------------------------------------------------------------- GoPro

@@ -1,5 +1,14 @@
 # What's new
 
+## 1.10.0
+
+- Recordings of the recorder: pick a day, tap a time on the line, and watch. For Hikvision and Dahua recorders.
+- Motion alerts from the recorder or camera itself: easier on the phone's battery.
+- Door cameras: a notification with a picture when somebody rings. DoorBird, Reolink, Hikvision, Dahua, Amcrest, and others with ONVIF.
+- Recorder settings: motion detection on or off, sensitivity (Hikvision), restart, and how the disk is doing.
+- Watch your recorder away from home, over a VPN or an internet address. See the guide.
+- Not tried on real recorders or door cameras yet, only on simulated ones. Tell us how yours does.
+
 ## 1.9.0
 
 - Recorders (DVR, NVR, XVR): all their cameras at once. Hikvision (the ones in the Hik-Connect app), Dahua, Amcrest, Lorex, Uniview, Reolink, XMEye, EseeCloud, and most others with ONVIF or RTSP.

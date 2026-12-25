@@ -22,8 +22,14 @@ data class CameraWatch(
     val toMinute: Int = 18 * 60,
     val timelapse: Boolean = false,
     val timelapseSeconds: Int = 30,
+    /** Motion that the camera or its recorder finds, and the bell of a door camera. */
+    val told: Boolean = false,
+    val ring: Boolean = false,
 ) {
-    val active: Boolean get() = motion || timed || timelapse
+    /** The phone has to look at the pictures all the time. */
+    val watches: Boolean get() = motion || timed || timelapse
+    val listens: Boolean get() = told || ring
+    val active: Boolean get() = watches || listens
 
     /** True inside the timed-recording hours: may run over midnight; from = to means all day. */
     fun recordsAt(minuteOfDay: Int): Boolean = timed && when {

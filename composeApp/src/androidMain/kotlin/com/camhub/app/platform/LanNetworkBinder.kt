@@ -2,6 +2,7 @@ package com.camhub.app.platform
 
 import android.content.Context
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
@@ -34,7 +35,26 @@ object LanNetworkBinder {
     @Synchronized fun useDirect(on: Boolean) { direct = on; bind() }
     private var direct = false
 
-    private fun bind() { cm?.bindProcessToNetwork(hotspot ?: if (direct) null else wifis.lastOrNull()) }
+    private val vpns = LinkedHashSet<Network>()
+
+    private fun bind() {
+        val to = hotspot ?: if (direct) null else wifis.lastOrNull()?.takeUnless(::homeIsElsewhere)
+        cm?.run { if (boundNetworkForProcess != to) bindProcessToNetwork(to) }
+    }
+
+    /**
+     * A VPN that leads into a home network (Tailscale, WireGuard…), and the phone is on another Wi-Fi: bound to that, the app
+     * would go past the VPN. One for everything (default route only) may as well be the kind that hides the cameras at home.
+     */
+    private fun homeIsElsewhere(wifi: Network): Boolean {
+        val cm = cm ?: return false
+        // A camera's own Wi-Fi, where only this binding leads to the camera.
+        if (cm.getNetworkCapabilities(wifi)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true) return false
+        val here = cm.getLinkProperties(wifi)?.linkAddresses.orEmpty().map { it.address }.filterIsInstance<Inet4Address>()
+        val ways = vpns.flatMap { cm.getLinkProperties(it)?.routes.orEmpty() }.map { it.destination }
+            .filter { d -> d.prefixLength in 8..30 && (d.address as? Inet4Address)?.isSiteLocalAddress == true }
+        return ways.isNotEmpty() && ways.none { d -> here.any(d::contains) }
+    }
 
     fun start(context: Context) {
         val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
@@ -48,9 +68,18 @@ object LanNetworkBinder {
                 synchronized(LanNetworkBinder) { wifis -= network; wifis += network; bind() }
             }
 
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = synchronized(LanNetworkBinder) { bind() }
+            override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) = synchronized(LanNetworkBinder) { bind() }
+
             override fun onLost(network: Network) {
                 synchronized(LanNetworkBinder) { wifis -= network; bind() }
             }
+        })
+        val vpn = NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_VPN).removeCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).removeCapability(NetworkCapabilities.NET_CAPABILITY_TRUSTED).build()
+        cm.registerNetworkCallback(vpn, object : ConnectivityManager.NetworkCallback() {
+            override fun onLinkPropertiesChanged(network: Network, properties: LinkProperties) = synchronized(LanNetworkBinder) { vpns += network; bind() }
+            override fun onLost(network: Network) = synchronized(LanNetworkBinder) { vpns -= network; bind() }
         })
     }
 }

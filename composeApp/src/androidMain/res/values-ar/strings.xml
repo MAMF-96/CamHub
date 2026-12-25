@@ -3,7 +3,8 @@
     <string name="app_name">CamHub</string>
     <string name="camera_discovery">اكتشاف الكاميرات</string>
     <string name="camera_motion">تنبيهات الحركة</string>
+    <string name="camera_ring">جرس الباب</string>
     <string name="camera_watch">مراقبة الكاميرات</string>
     <string name="camera_watch_on">يراقب CamHub كاميراتك</string>
-    <string name="camera_watch_hint">لإيقافه أطفئ تنبيه الحركة والتسجيل المجدول والتصوير المتتابع.</string>
+    <string name="camera_watch_hint">لإيقافه أطفئ كل ما تحت «تلقائي».</string>
 </resources>

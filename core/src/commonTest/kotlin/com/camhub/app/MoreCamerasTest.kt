@@ -1,5 +1,11 @@
 package com.camhub.app
 
+import kotlinx.serialization.json.JsonObject
+import com.camhub.app.integration.camera.HikvisionEvents
+import com.camhub.app.integration.camera.dvripAlarm
+import com.camhub.app.integration.camera.reolinkAlarms
+import com.camhub.app.integration.camera.CameraAlarm
+import com.camhub.app.integration.camera.Onvif
 import com.camhub.app.integration.camera.DepstechTalk
 import com.camhub.app.integration.camera.EteqTalk
 import com.camhub.app.integration.camera.JoyHonestTalk
@@ -96,6 +102,24 @@ class MoreCamerasTest {
         assertEquals("1" to false, hikvisionTalkChannel(ch(1, "G.711ulaw")))
         assertNull(hikvisionTalkChannel(ch(1, "G.722.1")))
         assertNull(hikvisionTalkChannel("<html></html>"))
+    }
+
+    @Test fun subscriptionsAreGivenBackAsTheyCame() {
+        val x = """<s:Envelope xmlns:s="S" xmlns:a="http://a.example/x"><s:Body><t:R><t:SubscriptionReference><w:Address>http://1.2.3.4/e</w:Address><w:ReferenceParameters><a:Id>7&amp;8</a:Id></w:ReferenceParameters></t:SubscriptionReference></t:R></s:Body></s:Envelope>"""
+        assertEquals("http://1.2.3.4/e", Onvif.parseSubscription(x))
+        assertEquals("""<a:Id xmlns:a="http://a.example/x">7&amp;8</a:Id>""", Onvif.subscriptionReference(x))
+        assertEquals("", Onvif.subscriptionReference(x.replace("ReferenceParameters", "Other")))
+    }
+
+    @Test fun alarmsOfTheOthers() {
+        assertEquals(listOf(2 to CameraAlarm.RING, 2 to CameraAlarm.MOTION), reolinkAlarms("<AlarmEvent><channelId>2</channelId><status>visitor</status><AItype>people</AItype></AlarmEvent>"))
+        assertEquals(emptyList(), reolinkAlarms("<AlarmEvent><channelId>0</channelId><status>none</status><AItype>none</AItype></AlarmEvent>"))
+        fun dvrip(status: String) = dvripAlarm(Json.parseToJsonElement("""{"AlarmInfo":{"Channel":3,"Event":"VideoMotion","Status":"$status"}}""") as JsonObject)
+        assertEquals(3, dvrip("Start"))
+        assertNull(dvrip("Stop"))
+        val hik = "<eventType>VMD</eventType><channelID>9</channelID><dynChannelID>33</dynChannelID>"
+        assertEquals(33 to CameraAlarm.MOTION, HikvisionEvents.read("$hik<eventState>active</eventState>", setOf(1, 33)))
+        assertNull(HikvisionEvents.read("$hik<eventState>inactive</eventState>", setOf(33)))
     }
 
     @Test fun sonyEvents() {

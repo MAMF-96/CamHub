@@ -9,7 +9,7 @@
   - Recorders in the protocols of single cameras: EseeCloud :8102, XMEye :34568, Reolink :9001. Logins admin / cam123.
 What they were told is in STATE of raw_cameras.py: GET http://127.0.0.1:8093/sim/state.
 """
-import base64, hashlib, json, os, re, socket, struct, threading, time
+import base64, hashlib, json, os, re, socket, struct, threading, time, urllib.parse, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from raw_cameras import STATE, UNITS, exactly, is_key, serve_tcp, dvrip, reolink
 
@@ -263,6 +263,10 @@ def doorbird(jpeg):
             if what == "audio-receive.cgi":
                 self.endless("audio/basic")
                 while True: self.wfile.write(b"\x20" * 400); time.sleep(0.05)
+            if what == "monitor.cgi?ring=doorbell,motionsensor":
+                self.endless("multipart/x-mixed-replace; boundary=--ioboundary"); state = "L"
+                while True:
+                    self.wfile.write(b"--ioboundary\r\nContent-Type: text/plain\r\n\r\ndoorbell:%s\r\n\r\n--ioboundary\r\nContent-Type: text/plain\r\n\r\nmotionsensor:L\r\n\r\n" % state.encode()); state = "H" if state == "L" else "L"; time.sleep(0.5)
             self.reply(b'{"BHA":{"RETURNCODE":"1"}}')
         def do_POST(self):
             if self.path != f"/bha-api/audio-transmit.cgi?http-user={USER}&http-password={PASSWORD}": return self.reply(b"", status=401)
@@ -343,9 +347,31 @@ def recorder(jpeg):
         "/ISAPI/ContentMgmt/InputProxy/channels": "<InputProxyChannelList><InputProxyChannel><id>17</id><name>Garage</name></InputProxyChannel><InputProxyChannel><id>18</id><name>Roof</name></InputProxyChannel></InputProxyChannelList>",
         "/ISAPI/ContentMgmt/InputProxy/channels/status": "<InputProxyChannelStatusList><InputProxyChannelStatus><id>17</id><online>true</online></InputProxyChannelStatus><InputProxyChannelStatus><id>18</id><online>false</online></InputProxyChannelStatus></InputProxyChannelStatusList>",
     }
+    motion = {"xml": '<MotionDetection version="2.0"><enabled>false</enabled><MotionDetectionLayout><sensitivityLevel>40</sensitivityLevel><layout><gridMap>fffffc</gridMap></layout></MotionDetectionLayout></MotionDetection>'}
+    pages["/ISAPI/ContentMgmt/Storage"] = "<storage><hddList><hdd><id>1</id><hddName>hdda</hddName><status>ok</status><capacity>1907729</capacity><freeSpace>0</freeSpace></hdd></hddList></storage>"
+    def alarm(field, c, kind, state="active"): return ('--boundary\r\nContent-Type: application/xml; charset="UTF-8"\r\nContent-Length: 1\r\n\r\n<EventNotificationAlert version="2.0"><%s>%d</%s><eventType>%s</eventType><eventState>%s</eventState></EventNotificationAlert>\r\n' % (field, c, field, kind, state)).encode()
+    def search(body):
+        """Two pages: the night by the clock, reaching in from the day before, and two times motion."""
+        t = lambda tag: re.search("<%s>([^<]*)</%s>" % (tag, tag), body)[1]
+        day, page = t("startTime")[:10], int(t("searchResultPostion")); before = (datetime.date.fromisoformat(day) - datetime.timedelta(1)).isoformat()
+        item = lambda a, b, kind: "<searchMatchItem><sourceID>{0}</sourceID><trackID>%s</trackID><timeSpan><startTime>%sZ</startTime><endTime>%sZ</endTime></timeSpan><metadataMatches><metadataDescriptor>recordType.meta.hikvision.com/%s</metadataDescriptor></metadataMatches></searchMatchItem>" % (t("trackID"), a, b, kind)
+        items = [item(before + "T22:00:00", day + "T06:30:00", "timing"), item(day + "T09:15:10", day + "T09:16:00", "motion")] if page == 0 else [item(day + "T18:40:00", day + "T18:42:30", "motion")]
+        return "<CMSearchResult><responseStatus>true</responseStatus><responseStatusStrg>%s</responseStatusStrg><numOfMatches>%d</numOfMatches><matchList>%s</matchList></CMSearchResult>" % ("MORE" if page == 0 else "OK", len(items), "".join(items))
     pictures = ("/ISAPI/Streaming/channels/101/picture", "/ISAPI/Streaming/channels/201/picture", "/ISAPI/ContentMgmt/StreamingProxy/channels/1701/picture")
     class Recorder(hikvision(jpeg)):
-        def do_POST(self): self.rfile.read(int(self.headers["Content-Length"])); self.reply(b"", status=401)
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            if self.path != "/ISAPI/ContentMgmt/search": return self.reply(b"", status=401)
+            if self.allowed():
+                x = search(body).encode(); self.send_response(200); self.send_header("Transfer-Encoding", "chunked"); self.end_headers()
+                for c in (x[:300], x[300:]): self.wfile.write(b"%x\r\n" % len(c) + c + b"\r\n")
+                self.wfile.write(b"0\r\n\r\n")
+        def do_PUT(self):
+            body = self.rfile.read(int(self.headers["Content-Length"])).decode()
+            if not self.allowed(): return
+            if self.path == "/ISAPI/System/Video/inputs/channels/1/motionDetection": motion["xml"] = body
+            elif self.path != "/ISAPI/System/reboot": return self.reply(b"", status=404)
+            STATE["recorder"].append("PUT " + self.path); self.reply(b"<ResponseStatus><statusCode>1</statusCode></ResponseStatus>", "application/xml")
         def do_GET(self):
             if not self.path.startswith("/ISAPI/"): return self.reply(b"", "text/html", 404)
             if self.headers.get("Authorization", "").startswith("Basic"): STATE["recorder"].append("basic")
@@ -353,6 +379,10 @@ def recorder(jpeg):
                 if self.headers.get("Authorization"): STATE["recorder"].append("wrong")
                 return
             if self.path in pictures: STATE["recorder"].append(self.path); return self.reply(jpeg(int(time.time() * 5)), "image/jpeg")
+            if self.path == "/ISAPI/System/Video/inputs/channels/1/motionDetection": return self.reply(motion["xml"].encode(), "application/xml")
+            if self.path == "/ISAPI/Event/notification/alertStream":
+                self.endless("multipart/mixed; boundary=boundary")
+                while True: self.wfile.write(alarm("channelID", 1, "videoloss", "inactive") + alarm("channelID", 2, "VMD") + alarm("dynChannelID", 17, "linedetection")); time.sleep(0.5)
             if self.path in pages: return self.reply(('<?xml version="1.0" encoding="UTF-8"?>' + pages[self.path]).encode(), "application/xml")
             self.reply(b"", status=404)
     return Recorder
@@ -364,6 +394,8 @@ def dahua(jpeg):
         "/cgi-bin/configManager.cgi?action=getConfig&name=ChannelTitle": "".join("table.ChannelTitle[%d].Name=%s\r\n" % x for x in enumerate(("Front door", "Kitchen", "CAM3", ""))),
         "/cgi-bin/eventManager.cgi?action=getEventIndexes&code=VideoLoss": "channels[0]=2\r\n",
     }
+    pages["/cgi-bin/storageDevice.cgi?action=getDeviceAllInfo"] = "list.info[0].Detail[0].IsError=false\r\nlist.info[0].Detail[0].TotalBytes=1099511627776.0\r\nlist.info[0].State=Success\r\n"
+    state = {"motion": False, "page": 0, "day": ""}
     class Dahua(hikvision(jpeg)):
         realm = "Login to 4K0123SIM"
         def do_GET(self):
@@ -372,6 +404,24 @@ def dahua(jpeg):
                 if self.headers.get("Authorization"): STATE["dahua"].append("wrong")
                 return
             if self.path in pages: return self.reply(pages[self.path].encode(), "text/plain")
+            what = urllib.parse.unquote(self.path.split("action=", 1)[-1]); say = lambda t: self.reply((t + "\r\n").encode(), "text/plain")
+            if self.path.startswith("/cgi-bin/mediaFileFind.cgi"):
+                STATE["dahua"].append(what)
+                if what == "factory.create": return say("result=08137")
+                if what.startswith("findFile&object=08137&condition.Channel=1&"): state.update(page=0, day=re.search(r"StartTime=(\S+)", what)[1]); return say("OK")
+                if what == "findNextFile&object=08137&count=100":
+                    state["page"] += 1
+                    if state["page"] > 2: return say("found=0")
+                    h, kind = (8, "Timing") if state["page"] == 1 else (12, "Event")
+                    return say("found=1\r\nitems[0].Channel=1\r\nitems[0].StartTime=%s %02d:00:00\r\nitems[0].EndTime=%s %02d:30:00\r\nitems[0].Flags[0]=%s\r\nitems[0].Type=dav" % (state["day"], h, state["day"], h, kind))
+                if what in ("close&object=08137", "destroy&object=08137"): return say("OK")
+            if what == "getConfig&name=MotionDetect": return say("table.MotionDetect[0].Enable=%s\r\ntable.MotionDetect[1].Enable=true" % str(state["motion"]).lower())
+            if what.startswith("setConfig&MotionDetect[0].Enable="): state["motion"] = what.endswith("true"); return say("OK")
+            if what == "attach&codes=[All]&heartbeat=5":
+                self.endless("multipart/x-mixed-replace; boundary=myboundary")
+                while True:
+                    for e in ("NTPAdjustTime;action=Pulse;index=0", "VideoMotion;action=Start;index=1;data={\n \"Id\" : [ 0 ]\n}", "_DoTalkAction_;action=Pulse;index=0;data={\n \"Action\" : \"Invite\"\n}"): self.wfile.write(b"--myboundary\r\nContent-Type: text/plain\r\nContent-Length:9\r\n\r\nCode=" + e.encode() + b"\r\n\r\n")
+                    time.sleep(0.5)
             if re.match(r"/cgi-bin/snapshot\.cgi\?channel=[124]$", self.path): return self.reply(jpeg(int(time.time() * 5)), "image/jpeg")
             self.reply(b"Error", status=400)
     return Dahua

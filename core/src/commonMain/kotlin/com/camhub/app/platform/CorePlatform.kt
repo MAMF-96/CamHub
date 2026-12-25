@@ -27,7 +27,7 @@ expect fun networkChanges(): Flow<String?>
  * OS-level notifications (Android notification channel "Camera discovery"). Implementations live in composeApp.
  */
 interface SystemNotifier {
-    /** Shows a notification in place of the last one with the same [tag] (`motion:…` = a motion alert), with an optional JPEG; silently does nothing if the OS permission was not granted. */
+    /** Shows a notification in place of the last one with the same [tag] (`motion:…` = a motion alert, `ring:…` = somebody at the door), with an optional JPEG; silently does nothing if the OS permission was not granted. */
     fun notify(title: String, body: String, tag: String = "camera_discovery", image: ByteArray? = null)
 
     /** Asks the user for the notification permission where the OS needs one (Android 13+). Idempotent. */

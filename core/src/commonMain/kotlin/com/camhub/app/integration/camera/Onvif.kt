@@ -67,6 +67,15 @@ object Onvif {
     const val GET_SYSTEM_DATE_AND_TIME = "<tds:GetSystemDateAndTime/>"
     const val GET_CAPABILITIES = "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>"
     const val GET_PROFILES = "<trt:GetProfiles/>"
+    private const val EVENTS = "http://www.onvif.org/ver10/events/wsdl"
+    const val GET_EVENT_PROPERTIES = """<tev:GetEventProperties xmlns:tev="$EVENTS"/>"""
+    const val SUBSCRIBE = """<tev:CreatePullPointSubscription xmlns:tev="$EVENTS"><tev:InitialTerminationTime>PT600S</tev:InitialTerminationTime></tev:CreatePullPointSubscription>"""
+    const val PULL = """<tev:PullMessages xmlns:tev="$EVENTS"><tev:Timeout>PT10S</tev:Timeout><tev:MessageLimit>20</tev:MessageLimit></tev:PullMessages>"""
+    const val UNSUBSCRIBE = """<wsnt:Unsubscribe xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"/>"""
+
+    /** Some answer only what is addressed like this. */
+    fun addressed(to: String, action: String) =
+        """<wsa:Action xmlns:wsa="http://www.w3.org/2005/08/addressing">$action</wsa:Action><wsa:To xmlns:wsa="http://www.w3.org/2005/08/addressing">${xmlEscape(to)}</wsa:To>"""
 
     fun getStreamUri(profileToken: String) =
         "<trt:GetStreamUri><trt:StreamSetup><tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport>" +
@@ -117,6 +126,21 @@ object Onvif {
     /** Media service address from `GetCapabilitiesResponse` (`Capabilities/Media/XAddr`). */
     fun parseMediaXAddr(xml: String): String? =
         elements(xml, "Media").firstNotNullOfOrNull { text(it.inner, "XAddr") }?.trim()
+
+    fun parseEventsXAddr(xml: String): String? =
+        elements(xml, "Events").firstNotNullOfOrNull { text(it.inner, "XAddr") }?.trim()?.ifEmpty { null }
+
+    /** Where the events of a subscription are fetched. */
+    fun parseSubscription(xml: String): String? =
+        elements(xml, "SubscriptionReference").firstNotNullOfOrNull { text(it.inner, "Address") }?.trim()?.ifEmpty { null }
+
+    /** Some cameras tell their subscriptions apart by this and want it back, word for word, in the header. */
+    fun subscriptionReference(xml: String): String {
+        val names = Regex("""xmlns:([\w-]+)\s*=\s*["']([^"']*)["']""").findAll(xml).associate { it.groupValues[1] to it.groupValues[2] }
+        val own = elements(xml, "SubscriptionReference").firstNotNullOfOrNull { elements(it.inner, "ReferenceParameters").firstOrNull()?.inner }.orEmpty()
+        // The prefixes were explained further up, which does not come along.
+        return Regex("""<([\w-]+):[\w.-]+(?=[\s/>])""").replace(own) { m -> names[m.groupValues[1]]?.let { m.value + " xmlns:" + m.groupValues[1] + "=\"" + it + "\"" } ?: m.value }
+    }
 
     /** PTZ service address (`Capabilities/PTZ/XAddr`), absent on cameras that can't move. */
     fun parsePtzXAddr(xml: String): String? =
