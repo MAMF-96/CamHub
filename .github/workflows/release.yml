@@ -1,0 +1,44 @@
+name: Release
+
+# Puts the app on the Releases page, where phones look for updates. Started by hand: Actions, Release, Run workflow.
+# Version: composeApp/build.gradle.kts. What is new: the section for that version in docs/whats-new.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      # Android takes an update only when it is signed with the key of the installed app.
+      - name: Signing key
+        env:
+          KEY: ${{ secrets.CAMHUB_KEYSTORE }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::The secret CAMHUB_KEYSTORE is missing (Settings, Secrets and variables, Actions)"; exit 1; }
+          mkdir -p ~/.android && echo "$KEY" | base64 -di > ~/.android/debug.keystore
+      - name: APK
+        run: ./gradlew :composeApp:assembleDebug
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SIGNER: d95b253e9d70a17dd9643e8a575b9e0344b15871743644b907f0c24693146375
+        run: |
+          APK=$(ls composeApp/build/outputs/apk/debug/CamHub-*-debug.apk)
+          VERSION=$(basename "$APK" | sed -E 's/CamHub-(.*)-debug\.apk/\1/')
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs "$APK" | grep -q "SHA-256 digest: $SIGNER" \
+            || { echo "::error::Signed with another key: phones would refuse this update"; exit 1; }
+          awk -v v="## $VERSION" '$0 == v {on = 1; next} /^## / {on = 0} on' docs/whats-new.md > notes.md
+          grep -q '[^[:space:]]' notes.md || { echo "::error::docs/whats-new.md has no section for $VERSION"; exit 1; }
+          gh release create "v$VERSION" "$APK" --target "$GITHUB_SHA" --title "Cam Hub $VERSION" --notes-file notes.md --latest

@@ -13,8 +13,7 @@ class MediaItem(
 )
 
 /**
- * Lists, opens and deletes what [MediaSaver] stored (Android MediaStore Pictures/CamHub + Movies/CamHub,
- * iOS Documents/CamHub).
+ * Lists, opens and deletes what [MediaSaver] stored (MediaStore Pictures/CamHub + Movies/CamHub).
  */
 expect object MediaLibrary {
     val canOpen: Boolean

@@ -8,7 +8,7 @@ plugins {
 }
 
 // Release version: -PcamhubVersion=1.2.3 (CI passes the tag).
-val camhubVersion = (findProperty("camhubVersion") as String?)?.removePrefix("v") ?: "1.7.1"
+val camhubVersion = (findProperty("camhubVersion") as String?)?.removePrefix("v") ?: "1.8.0"
 val camhubVersionCode = (Regex("""^\d+\.\d+\.\d+""").find(camhubVersion)?.value ?: "1.0.0").split(".").let { (a, b, c) ->
     a.toInt() * 10_000 + b.toInt() * 100 + c.toInt()
 }
@@ -27,13 +27,6 @@ kotlin {
 
     androidTarget {
         compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
-    }
-
-    listOf(iosX64(), iosArm64(), iosSimulatorArm64()).forEach { iosTarget ->
-        iosTarget.binaries.framework {
-            baseName = "ComposeApp"
-            isStatic = true
-        }
     }
 
     sourceSets {

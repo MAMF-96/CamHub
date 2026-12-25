@@ -12,7 +12,6 @@ interface TempMediaFile : AppendStore {
  * Where captures go, per platform:
  *  - Android: MediaStore `Pictures/CamHub`, `Movies/CamHub` (API 29+, no permission); on API 26–28 the public folders
  *    when WRITE_EXTERNAL_STORAGE is granted, else the app's own external Pictures/Movies folder.
- *  - iOS: the app's `Documents/CamHub` (Files app → On My iPhone → CamHub when file sharing is enabled).
  */
 expect object MediaSaver {
     /** True where [open] can hand a saved file to the system viewer/player. */

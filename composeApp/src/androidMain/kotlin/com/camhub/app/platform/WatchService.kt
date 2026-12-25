@@ -71,8 +71,6 @@ class WatchRestarter : BroadcastReceiver() {
     }
 }
 
-actual val backgroundWatchSupported = true
-
 actual fun setBackgroundWatch(on: Boolean) {
     val c = AndroidAppContext.context
     val i = Intent(c, WatchService::class.java)

@@ -4,6 +4,7 @@ import android.app.Application
 import com.camhub.app.di.AppContainer
 import com.camhub.app.integration.camera.HtcReLinks
 import com.camhub.app.platform.AndroidHaptics
+import com.camhub.app.platform.ApkInstaller
 import com.camhub.app.platform.HtcReRadio
 import com.camhub.app.platform.LanNetworkBinder
 
@@ -17,7 +18,9 @@ class CamHubApplication : Application() {
     /** Asks for these permissions and returns once the user answered. */
     var permissionRequester: (suspend (Array<String>) -> Unit)? = null
 
-    val container: AppContainer by lazy { AppContainer(AndroidHaptics(this)) }
+    val updateInstaller by lazy { ApkInstaller(this) }
+
+    val container: AppContainer by lazy { AppContainer(AndroidHaptics(this), updateInstaller = updateInstaller) }
 
     override fun onCreate() {
         super.onCreate()

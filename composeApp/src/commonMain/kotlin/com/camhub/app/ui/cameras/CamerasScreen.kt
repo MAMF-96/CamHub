@@ -73,6 +73,7 @@ import com.camhub.app.presentation.CameraFinder
 import com.camhub.app.ui.discovery.ConnectCard
 import com.camhub.app.ui.discovery.NewCamerasCard
 import com.camhub.app.ui.settings.IntegrationRow
+import com.camhub.app.ui.settings.UpdateCard
 import com.camhub.app.ui.strings.LocalStrings
 import com.camhub.app.ui.theme.HomeColors
 import com.camhub.app.ui.theme.LocalGlass
@@ -126,6 +127,7 @@ fun CamerasScreen(vm: CamHubViewModel, arabic: Boolean, expanded: Boolean) {
             }
             // Not in the list: it has to be seen in Media and scrolled down too.
             ConnectCard(vm, arabic)
+            UpdateCard(vm, arabic)
             FlowRow(
                 Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(12.dp), itemVerticalAlignment = Alignment.CenterVertically,

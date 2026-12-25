@@ -12,7 +12,6 @@ import android.media.audiofx.NoiseSuppressor
 import com.camhub.app.CamHubApplication
 import com.camhub.app.media.AndroidAppContext
 
-actual val micCaptureSupported: Boolean = true
 
 actual fun micPermissionGranted(): Boolean =
     AndroidAppContext.context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

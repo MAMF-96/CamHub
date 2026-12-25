@@ -18,7 +18,10 @@ import com.camhub.app.integration.camera.watchMode
 import com.camhub.app.integration.camera.CameraFrames
 import com.camhub.app.guard.GuardStore
 import com.camhub.app.guard.CameraGuard
+import com.camhub.app.APP_VERSION
 import com.camhub.app.CameraHub
+import com.camhub.app.update.AppUpdater
+import com.camhub.app.update.UpdateInstaller
 import com.camhub.app.debug.DebugLogger
 import com.camhub.app.discovery.CameraAutoScanner
 import com.camhub.app.discovery.CameraDiscoveryStore
@@ -45,6 +48,7 @@ class AppContainer(
     val haptics: HapticFeedback = NoOpHaptics,
     val preferences: PreferencesStorage = SettingsPreferencesStorage(),
     val systemNotifier: SystemNotifier = createSystemNotifier(),
+    updateInstaller: UpdateInstaller? = null,
 ) {
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val logger = DebugLogger()
@@ -119,8 +123,11 @@ class AppContainer(
         arabic = { preferences.languageCode.value == "ar" },
     )
 
+    val updater = AppUpdater(appScope, lanHttpClient, preferences, APP_VERSION, updateInstaller)
+
     init {
         appScope.launch { hub.connect() }
+        updater.start()
         guard.start()
         appScope.launch {
             combine(cameraScanner.found, cameraDiscoveryStore.settings.map { it.autoConnect }.distinctUntilChanged()) { found, on -> if (on) found else emptyList() }

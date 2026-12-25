@@ -1,72 +1,81 @@
+![Cam Hub: one app for all your Wi-Fi cameras](docs/images/banner.jpg)
+
 # Cam Hub
 
-One app for your Wi-Fi cameras. No account, no cloud, no server: the app talks to the camera directly on your network.
-Android and iOS, phones and tablets; English and Arabic (right to left). The camera part of
-[HomeCore](https://github.com/MAMF-96/HomeCore), as its own app.
+**See all your Wi-Fi cameras in one Android app.** Home cameras, tiny battery cameras, action cameras, even ear scopes.
+No account. No cloud. No subscription. The app talks straight to your camera.
 
-| Camera | How |
+### [⬇️ Download the newest version](https://github.com/MAMF-96/CamHub/releases/latest) &nbsp;·&nbsp; [📖 How to use it](docs/guide.md) &nbsp;·&nbsp; [🆕 What's new](docs/whats-new.md)
+
+For phones and tablets with Android 8 or newer · English and Arabic · free
+
+## Have a look
+
+| | | |
+|:---:|:---:|:---:|
+| <img src="docs/images/cameras.jpg" width="250" alt="Five cameras on one screen, all live"> | <img src="docs/images/action.jpg" width="250" alt="One camera: live picture on top, buttons and options below"> | <img src="docs/images/baby.jpg" width="250" alt="Arrow keys that turn the camera, and a day and night switch"> |
+| <img src="docs/images/automatic.jpg" width="250" alt="Motion alerts, timed recording and time-lapse switched on"> | <img src="docs/images/update.jpg" width="250" alt="A card offers a new version of the app"> | <img src="docs/images/arabic.jpg" width="250" alt="The app in Arabic, from right to left"> |
+
+<sub>Real screens of the app. The camera pictures in them are drawings.</sub>
+
+## What you can do
+
+- 👀 **Watch live.** All cameras on one screen, or one camera filling the whole phone.
+- 📸 **Take photos and videos.** They are saved on your phone.
+- 🔔 **Get a motion alert.** Something moves: you get a notification and a short video of it.
+- ⏰ **Record at set times**, every day, even with the screen off.
+- 🎞️ **Make a time-lapse.** A whole day becomes one short video.
+- 🔊 **Listen and talk**, with cameras that have a microphone and a loudspeaker.
+- 🕹️ **Turn the camera** left, right, up and down, if it has a motor.
+- 🌙 **See in the dark** with the camera's night light, or brighten a dark picture.
+- 🔄 **Fix an upside-down picture** with one tap.
+- 💾 **Open the camera's memory card** and copy its photos and videos to your phone.
+- 🔋 **See the camera's battery**, when the camera tells it.
+- ✨ **Stay up to date.** The app finds new versions by itself and installs them when you say yes.
+
+What you get depends on your camera: the app shows only the buttons your camera has.
+
+## Start in 3 steps
+
+1. **[Download](https://github.com/MAMF-96/CamHub/releases/latest)** the file that ends in `.apk` on your phone and open it. Android asks if your browser may install apps: allow it.
+2. **Switch your camera on** and keep it close to the phone.
+3. Open Cam Hub and tap **Add camera**. The app looks for the camera and connects. It asks for a password only if the camera has one.
+
+Stuck? The [guide](docs/guide.md#when-something-does-not-work) has short answers.
+
+## Will my camera work?
+
+| Your camera | Examples |
 |---|---|
-| IP cameras | ONVIF, RTSP, MJPEG, JPEG snapshots |
-| ESP32-CAM, "IP Webcam" Android app | as IP cameras, plus light, picture and lens controls |
-| go2rtc / Frigate server | all its cameras at once |
-| V720 / A9 mini cameras (Naxclow) | join the camera's own `Nax_…` hotspot |
-| Z-IoT mini cameras (Z-IOT CAM app, X5…) | join the camera's own `ZIOT…` hotspot |
-| PPPP mini cameras (X5, A9 of LookCam, YsxLite, FtyCamPro…) | the camera's hotspot or home Wi-Fi |
-| Jieli-chip toys (drones, ear scopes) | the camera's own hotspot |
-| XMEye / iCSee (Xiongmai) cameras | home Wi-Fi, port 34567 |
-| Reolink, mains powered | home Wi-Fi, port 9000 |
-| GoPro HERO5, HERO7, HERO9 and others | the GoPro's own Wi-Fi |
-| HTC RE (first generation) | Bluetooth, then a Wi-Fi the phone opens for it |
-| Wi-Fi ear scopes, borescopes, microscopes | the scope's own hotspot |
-| SJCAM SJ8 Pro, Xiaomi Yi action cameras | the camera's own Wi-Fi |
-| Sony Alpha, RX, HX, QX, Action Cam | the camera's own Wi-Fi (Smart Remote) |
-| EseeCloud / IP Pro cameras and recorders | home Wi-Fi, port 80 |
-| DoorBird door stations | home Wi-Fi: picture, sound, talking |
-| Hikvision | as IP camera (ONVIF), plus talking |
-| LawMate PV cameras (PV Cam Viewer) | join the camera's hotspot; Novatek and HiSilicon models |
+| 🏠 Home cameras | Tapo, Hikvision, Dahua, Reolink (plugged in), and most cameras with "ONVIF" on the box. Some only show the live picture |
+| 🏠 Cameras used with these apps | XMEye, iCSee, EseeCloud, IP Pro |
+| 🔎 Tiny battery cameras | V720, A9, X5, Z-IOT CAM, LookCam, YsxLite, FtyCamPro |
+| 🏔️ Action cameras | GoPro HERO5, HERO7, HERO9, SJCAM SJ8 Pro, Xiaomi Yi, HTC RE |
+| 📷 Photo cameras | Sony Alpha, RX, HX, QX with Smart Remote |
+| 👂 Ear scopes and inspection cameras | Many with their own Wi-Fi |
+| 🚪 Door stations | DoorBird |
+| ☕ LawMate cameras | The ones for the app PV Cam Viewer |
+| 📱 An old phone | With the Android app "IP Webcam" |
+| 🛠️ Home-made | ESP32-CAM, go2rtc, Frigate |
 
-- Connects by itself: new cameras on the Wi-Fi are added without a form, "Add camera" also joins a camera's hotspot (Android 10+). It asks only for a password, if the camera has one. Adding by hand is in Settings
-- Live grid, media library, and a camera page with the live picture on top (or filling the screen), shutter, video button, last photo and camera battery, and below it everything this camera can do
-- Automatic, per camera: motion alert with a clip (from 3 s before), timed recording in 10-minute parts, time-lapse. On Android with the screen off too
-- Date and time stamp on photos and videos, old automatic recordings deleted by age or space, night boost for dark pictures
-- ONVIF: pan, tilt, zoom and saved positions. V720: join its hotspot from the app (Android 10+)
-- V720: IR light, flip, SD card browse/download, listen, talk-back. PV: record, photos, files, settings, events
-- Can notify you about new cameras, while the app is open
+**Please know:** so far only two cameras have been tried for real: a V720 (live picture and sound) and an HTC RE, which is still being improved. All other kinds were
+tested with simulated cameras. Yours should work, but it may not. Cameras that only talk to their maker's own cloud,
+like many Tuya and Smart Life ones, cannot work.
 
-What works on which platform, and known limits: [docs/cameras.md](docs/cameras.md).
+## Your pictures stay yours
 
-## Build
+- Pictures go from the camera to your phone, and nowhere else.
+- No account, no advertising, nobody counts what you do.
+- Over the internet the app asks one thing only: GitHub, whether there is a new version. You can switch that off.
+- Camera passwords stay on your phone. They are not encrypted there, so do not use one that you also use elsewhere.
 
-JDK 17+ (CI uses 21) and the Android SDK (platform 35).
+Please film only where you are allowed to, and tell the people who are in the picture.
 
-```bash
-./gradlew :composeApp:assembleDebug          # composeApp/build/outputs/apk/debug/
-```
+## More to read
 
-iOS needs a Mac with Xcode: see [packaging/ios/README.md](packaging/ios/README.md).
-Every push also builds the APK (Actions tab, Artifacts). The iOS build is on hold since 1.2.0 and only runs when started by hand;
-what came after 1.2.0 is made and tested for Android only.
+- [📖 Guide](docs/guide.md): every button explained, with pictures
+- [🆕 What's new](docs/whats-new.md)
+- [🔧 Details for every kind of camera](docs/cameras.md), more technical
+- [👩‍💻 For developers](docs/developers.md)
 
-## Test
-
-```bash
-python3 tools/camera-sim/fake_cameras.py &   # simulated cameras of every kind on localhost
-CAMERA_SIM_LIVE=1 ./gradlew :core:testDebugUnitTest :composeApp:testDebugUnitTest
-./gradlew :composeApp:connectedDebugAndroidTest   # uses the app on a running emulator, with the same simulator
-```
-
-AI testers on emulated phones: [docs/mobile-agent-testers.md](docs/mobile-agent-testers.md).
-
-## Layout
-
-- `core/`: camera protocols, discovery, media files, `CameraHub` (which cameras exist, saved settings)
-- `composeApp/`: the UI and the platform apps; `iosApp/`: the Xcode shell
-- `docs/protocols/`: notes on the V720 and PV protocols
-
-Camera passwords are stored unencrypted in the app's private settings.
-
-## Credits
-
-Fonts under SIL OFL and Lucide icons under ISC: licence texts in
-`composeApp/src/commonMain/composeResources/files/licenses/`. The V720 protocol work builds on
-[intx82/a9-v720](https://github.com/intx82/a9-v720). The other protocols: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Something does not work? [Tell us here](https://github.com/MAMF-96/CamHub/issues). Leave out passwords and camera numbers: everybody can read it.

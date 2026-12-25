@@ -40,7 +40,6 @@ import androidx.media3.ui.PlayerView
 import com.camhub.app.R
 import kotlinx.coroutines.delay
 
-actual val nativeVideoSupported: Boolean = true
 
 /**
  * One ExoPlayer (= one RTSP session) per URL, shared by every view that shows it. Many cameras (Novatek PV cameras in

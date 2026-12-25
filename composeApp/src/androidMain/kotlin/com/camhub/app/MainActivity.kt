@@ -50,6 +50,9 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge(style, style)
     }
 
+    override fun onResume() { super.onResume(); (application as CamHubApplication).updateInstaller.onScreen = true }
+    override fun onPause() { (application as CamHubApplication).updateInstaller.onScreen = false; super.onPause() }
+
     override fun onDestroy() {
         (application as CamHubApplication).micPermissionRequester = null
         (application as CamHubApplication).notificationPermissionRequester = null

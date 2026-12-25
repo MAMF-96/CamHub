@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 enum class HotspotState { OFF, JOINING, JOINED, FAILED }
 
-/** Joins a camera's own Wi-Fi hotspot from inside the app (Android 10+). On iOS that needs a paid-account entitlement, so it is not [supported]. */
+/** Joins a camera's own Wi-Fi hotspot from inside the app (Android 10+). */
 expect object CameraHotspot {
     val supported: Boolean
     val state: StateFlow<HotspotState>
@@ -61,6 +61,5 @@ const val V720_HOTSPOT_PREFIX = "Nax_"
 /** Z-IoT cameras: `ZIOTA_<ID>`. */
 const val ZIOT_HOTSPOT_PREFIX = "ZIOT"
 
-/** Keeps the app working while it is not on screen, where the platform allows it (Android foreground service). */
-expect val backgroundWatchSupported: Boolean
+/** Keeps the app working while it is not on screen, by way of a foreground service. */
 expect fun setBackgroundWatch(on: Boolean)

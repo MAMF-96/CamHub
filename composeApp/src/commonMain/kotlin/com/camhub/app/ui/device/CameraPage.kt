@@ -1,6 +1,5 @@
 package com.camhub.app.ui.device
 
-import com.camhub.app.ui.camera.micCaptureSupported
 import com.camhub.app.ui.camera.HoldToTalkButton
 import com.camhub.app.integration.camera.CameraTalks
 import com.camhub.app.ui.camera.decodeJpeg
@@ -136,8 +135,6 @@ import com.camhub.app.ui.camera.WatchControls
 import com.camhub.app.ui.camera.captureScope
 import com.camhub.app.ui.camera.formatBytesShort
 import com.camhub.app.ui.camera.issueText
-import com.camhub.app.ui.camera.nativeVideoSupported
-import com.camhub.app.ui.camera.pcmPlaybackSupported
 import com.camhub.app.ui.camera.pvBatteryLabel
 import com.camhub.app.ui.camera.rememberCameraFeed
 import com.camhub.app.ui.camera.rememberElapsed
@@ -212,7 +209,7 @@ private fun Page(
     val talk = rememberTalkController(d.id)
     // Above the layout: turning the phone or opening a panel never touches the stream or a recording.
     val feed = rememberCameraFeed(d, muted || talk.talking, maxFps = 30)
-    val canListen = (native && nativeVideoSupported && d.hasAudio != false) || (feed?.audio != null && pcmPlaybackSupported)
+    val canListen = (native && d.hasAudio != false) || feed?.audio != null
     val talkIssue = talk.issue
     LaunchedEffect(talkIssue) { if (talkIssue != null) talk.issueText(arabic)?.let { notice = CaptureNotice(it, isError = true) } }
 
@@ -432,7 +429,7 @@ private fun Page(
             Icon(if (muted) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp, if (muted) t("Listen", "استماع") else t("Mute", "كتم"), Modifier.size(22.dp))
         }
     }
-    val speak = @Composable { if (v720 || speaker != null) HoldToTalkButton(talk, arabic, Modifier.sizeIn(48.dp, 48.dp), enabled = d.isOnline && micCaptureSupported, compact = true) }
+    val speak = @Composable { if (v720 || speaker != null) HoldToTalkButton(talk, arabic, Modifier.sizeIn(48.dp, 48.dp), enabled = d.isOnline, compact = true) }
     val actions = listOf(lastPhoto, sound, shutter, speak, video)
     @Composable
     fun ActionRow() = Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -730,7 +727,6 @@ private fun PvControls(d: SmartDevice, cam: PvCamera, arabic: Boolean, onNotice:
             else if (st.eventsConnected) (if (arabic) "إشعارات الكاميرا: متصلة" else "Camera notifications: connected")
             else (if (arabic) "إشعارات الكاميرا (المنفذ 3333): غير متصلة" else "Camera notifications (port 3333): not connected"),
             if (arabic) "البث المباشر RTSP بلا صوت؛ يمكن تسجيل الصوت على البطاقة. التحدث عبر الكاميرا غير مدعوم." else "Live view is RTSP video without sound; audio can be recorded to the card. No talk-back.",
-            if (!nativeVideoSupported) (if (arabic) "البث المباشر RTSP متاح على أندرويد؛ التحكم والبطاقة تعمل هنا." else "RTSP live view plays on Android; controls and the SD card work here.") else null,
         ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = if (st.sdFull == true && it.contains("SD")) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     if (confirmFormat) {

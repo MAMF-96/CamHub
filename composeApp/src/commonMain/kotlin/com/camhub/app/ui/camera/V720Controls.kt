@@ -179,8 +179,7 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
         if (part == V720Part.TALK) {
             Text(
                 talk.issueText(arabic)
-                    ?: if (!micCaptureSupported) (if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet")
-                    else if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
+                    ?: if (arabic) "كتم صوت الكاميرا أثناء التحدث (اتجاه واحد)" else "Camera audio is muted while you talk (half-duplex)",
                 style = MaterialTheme.typography.bodySmall,
                 color = if (talk.issue != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -289,8 +288,7 @@ fun V720Controls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, talk: Tal
                     null -> if (arabic) "غير معروف" else "unknown"
                 } + if (sd.busy) (if (arabic) " · قيد الاستخدام (البث متوقف)" else " · in use (live view paused)") else "",
                 accel?.let { "G-sensor: x=${it.x} y=${it.y} z=${it.z}" },
-                if (pcmPlaybackSupported) (if (arabic) "الصوت: ميكروفون الكاميرا (G.711، 8 كيلوهرتز)" else "Audio: camera microphone (G.711, 8 kHz)")
-                else (if (arabic) "الاستماع غير مدعوم على هذه المنصة بعد" else "Listening isn't supported on this platform yet"),
+                if (arabic) "الصوت: ميكروفون الكاميرا (G.711، 8 كيلوهرتز)" else "Audio: camera microphone (G.711, 8 kHz)",
                 if (arabic) "«التسجيل على بطاقة الكاميرا» يرسل الأمر 209 (sdCardReco) — لم يُختبر في وضع AP." else "\"Record on camera SD\" sends command 209 (sdCardReco) — untested in AP mode.",
             ).forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }

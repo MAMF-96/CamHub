@@ -172,6 +172,8 @@ class CamHubViewModel(private val c: AppContainer) : ViewModel() {
     }
     suspend fun finishTimelapse(id: String) = c.guard.finishTimelapse(id)
 
+    val updater = c.updater
+
     // ---- added cameras --------------------------------------------------------------------
     fun addIntegration(cfg: IntegrationConfig) = viewModelScope.launch {
         hub.addIntegration(cfg)

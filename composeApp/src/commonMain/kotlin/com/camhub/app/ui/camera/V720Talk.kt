@@ -40,7 +40,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** Why talk-back could not start or stopped. */
-enum class TalkIssue { UNSUPPORTED, PERMISSION, NO_MIC, OFFLINE, FAILED }
+enum class TalkIssue { PERMISSION, NO_MIC, OFFLINE, FAILED }
 
 /** Press this long before the mic opens, as the vendor app does (200 ms long-press). */
 const val TALK_HOLD_MS = 200L
@@ -59,7 +59,6 @@ class TalkController(private val scope: CoroutineScope, private val speaker: () 
     /** Checks platform + permission before a press counts; asks for RECORD_AUDIO when missing (then the user presses again). */
     fun prepare(): Boolean {
         issue = null; detail = null
-        if (!micCaptureSupported) { issue = TalkIssue.UNSUPPORTED; return false }
         if (speaker() == null) { issue = TalkIssue.OFFLINE; return false }
         if (!micPermissionGranted()) { issue = TalkIssue.PERMISSION; requestMicPermission(); return false }
         return true
@@ -126,7 +125,6 @@ fun Modifier.holdToTalk(talk: TalkController, enabled: Boolean = true): Modifier
 /** Localised one-line explanation of [TalkController.issue] (null when fine). */
 fun TalkController.issueText(arabic: Boolean): String? = when (issue) {
     null -> null
-    TalkIssue.UNSUPPORTED -> if (arabic) "التحدث غير مدعوم على هذه المنصة بعد" else "Talk-back isn't supported on this platform yet"
     TalkIssue.PERMISSION -> if (arabic) "اسمح بالميكروفون ثم اضغط مطولاً مرة أخرى" else "Allow the microphone, then hold the button again"
     TalkIssue.NO_MIC -> if (arabic) "تعذّر فتح الميكروفون" else "Couldn't open the microphone"
     TalkIssue.OFFLINE -> if (arabic) "الكاميرا غير متصلة" else "Camera not connected"

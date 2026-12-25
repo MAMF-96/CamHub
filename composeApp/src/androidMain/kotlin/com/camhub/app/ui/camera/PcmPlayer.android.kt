@@ -7,7 +7,6 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 
-actual val pcmPlaybackSupported: Boolean = true
 
 @OptIn(ExperimentalCoroutinesApi::class)
 actual val audioDispatcher: CoroutineDispatcher = Dispatchers.IO.limitedParallelism(1)

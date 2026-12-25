@@ -4,7 +4,7 @@ import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Reactive key/value persistence on top of multiplatform-settings
- * (SharedPreferences on Android, NSUserDefaults on iOS).
+ * (SharedPreferences).
  */
 interface PreferencesStorage {
     val languageCode: StateFlow<String>

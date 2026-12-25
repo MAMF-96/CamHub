@@ -129,7 +129,7 @@ private val Destinations = listOf(
     Dest(AppTab.SETTINGS, Lucide.Settings) { it.settings },
 )
 
-/** Phones: top bar + bottom bar; a camera opens full-page inside the Cameras tab. Insets handled by Scaffold (edge-to-edge / iOS safe area). */
+/** Phones: top bar + bottom bar; a camera opens full-page inside the Cameras tab. Insets handled by Scaffold (edge-to-edge). */
 @Composable
 private fun CompactShell(vm: CamHubViewModel, arabic: Boolean, page: @Composable (PageUse) -> Unit) {
     val s = LocalStrings.current

@@ -1,6 +1,6 @@
 package com.camhub.app.platform
 
-/** Haptics: Android Vibrator, iOS UIImpactFeedbackGenerator, no-op elsewhere. */
+/** Haptics: the Vibrator, or nothing in tests. */
 interface HapticFeedback {
     fun tick()
     fun success()

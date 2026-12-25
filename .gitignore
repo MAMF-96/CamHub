@@ -14,8 +14,4 @@ local.properties
 *.iml
 .idea/
 captures/
-iosApp/*.xcodeproj/xcuserdata/
-iosApp/*.xcodeproj/project.xcworkspace/xcuserdata/
-iosApp/build/
-iosApp/DerivedData/
 __pycache__/

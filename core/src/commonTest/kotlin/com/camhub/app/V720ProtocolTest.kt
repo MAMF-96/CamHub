@@ -270,7 +270,10 @@ class V720ProtocolTest {
         val buf = ByteArray(4096)
         var live = false
         var n = 0
-        suspend fun send(p: V720Packet) { toApp.writeByteArray(p.encode()); toApp.flush() }
+        // The app may hang up in the middle of a picture: that ends the camera, it is no error.
+        suspend fun send(p: V720Packet) {
+            try { toApp.writeByteArray(p.encode()); toApp.flush() } catch (e: kotlinx.io.IOException) { throw kotlinx.coroutines.CancellationException("hung up", e) }
+        }
         suspend fun json(s: String) = send(V720Packet(V720.CMD_JSON, s.encodeToByteArray(), forwardId = ByteArray(8)))
         CoroutineScope(kotlin.coroutines.coroutineContext).launch {
             while (true) {

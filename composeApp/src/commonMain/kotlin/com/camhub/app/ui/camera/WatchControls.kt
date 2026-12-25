@@ -24,7 +24,6 @@ import com.camhub.app.guard.CameraWatch
 import com.camhub.app.guard.TIMELAPSE_SECONDS
 import com.camhub.app.integration.camera.watchMode
 import com.camhub.app.model.SmartDevice
-import com.camhub.app.platform.backgroundWatchSupported
 import com.camhub.app.presentation.CamHubViewModel
 import com.camhub.app.ui.components.FilledTonalButton
 import com.camhub.app.ui.components.SegmentedTabs
@@ -88,8 +87,7 @@ fun WatchControls(d: SmartDevice, vm: CamHubViewModel, arabic: Boolean, onNotice
         }
         if (w.active) {
             Text(
-                if (backgroundWatchSupported) (if (arabic) "يعمل والشاشة مغلقة. يستهلك البطارية: الأفضل إبقاء الهاتف على الشاحن وعلى شبكة الكاميرا." else "Works with the screen off. Uses battery: best with the phone on its charger, on the camera's Wi-Fi.")
-                else if (arabic) "يعمل فقط والتطبيق مفتوح على الشاشة." else "Only works while the app is open on screen.",
+                if (arabic) "يعمل والشاشة مغلقة. يستهلك البطارية: الأفضل إبقاء الهاتف على الشاحن وعلى شبكة الكاميرا." else "Works with the screen off. Uses battery: best with the phone on its charger, on the camera's Wi-Fi.",
                 style = MaterialTheme.typography.bodySmall, color = hint,
             )
             val now = listOfNotNull(

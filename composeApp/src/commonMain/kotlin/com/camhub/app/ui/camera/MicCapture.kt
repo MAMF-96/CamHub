@@ -25,10 +25,7 @@ interface MicCapture {
 /** Sample rate of talk-back audio (the camera plays 8 kHz A-law). */
 const val MIC_SAMPLE_RATE = 8_000
 
-/** True where [openMicCapture] can record (Android AudioRecord; not on iOS yet). */
-expect val micCaptureSupported: Boolean
-
-/** Android: RECORD_AUDIO granted. iOS: false. */
+/** RECORD_AUDIO granted. */
 expect fun micPermissionGranted(): Boolean
 
 /** Android: asks for RECORD_AUDIO via the activity's launcher (answer arrives later: the user holds the button again). */

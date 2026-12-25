@@ -1,0 +1,268 @@
+# How to use Cam Hub
+
+[← Back to the start page](../README.md)
+
+**On this page:**
+[Install](#install-the-app) ·
+[Add a camera](#add-a-camera) ·
+[Watch](#watch-your-cameras) ·
+[The camera page](#the-camera-page) ·
+[Photos and videos](#photos-and-videos) ·
+[Alerts and automatic recording](#alerts-and-automatic-recording) ·
+[Settings](#settings) ·
+[Updates](#updates) ·
+[Permissions](#why-android-asks-for-permissions) ·
+[Problems](#when-something-does-not-work)
+
+---
+
+## Install the app
+
+You need a phone or tablet with Android 8 or newer.
+
+1. On the phone, open the [download page](https://github.com/MAMF-96/CamHub/releases/latest).
+2. Under **Assets**, tap the file that ends in **.apk**.
+3. Open the downloaded file. The first time, Android says that your browser may not install apps. Tap **Settings**, allow it, and go back.
+4. Tap **Install**.
+
+The app is not in the Play Store, so Android may warn you. That is normal for apps from outside the store.
+
+---
+
+## Add a camera
+
+<img src="images/cameras.jpg" width="270" align="right" alt="The Cameras page with the Add camera button at the top">
+
+**Switch the camera on, keep it close, and tap “Add camera”.** That is all, most of the time.
+
+- **Cameras on your home Wi-Fi** are found by themselves, even without tapping.
+- **Cameras with their own Wi-Fi** (tiny cameras, action cameras, ear scopes): the app finds that Wi-Fi and joins it. Android asks you to confirm. Wi-Fi and Location have to be switched on in the phone. Needs Android 10 or newer; on older phones join it yourself in the phone's Wi-Fi settings, then come back.
+- **A password** is only asked for when the camera has one. It is the one from the camera's own app.
+
+**Good to know**
+
+- **Tapo:** first make a “Camera Account” in the Tapo app, under the camera's advanced settings. Use that name and password.
+- **GoPro:** switch on wireless in the camera. The Wi-Fi name and password are on its screen.
+- **Sony:** open “Smart Remote” (or “Ctrl w/ Smartphone”) on the camera first.
+- **HTC RE:** tap **Add camera**. When nothing else is found, tap **HTC RE camera** below; or use **Settings → Add by hand**. The first time can take two minutes. Close HTC's own app before.
+- Many cameras can only talk to one app at a time: close the maker's app.
+
+<br clear="all">
+
+### Add a camera by hand
+
+<img src="images/kinds.jpg" width="230" align="right" alt="The list of camera kinds">
+
+If the app does not find it: **Settings → Add by hand**. Choose your kind of camera and fill in its address.
+Each kind has a short hint about what to enter.
+
+You find the camera's address in its own app or in your router. It looks like `192.168.1.50`.
+
+<br clear="all">
+
+---
+
+## Watch your cameras
+
+The **Cameras** page shows all cameras. Tap one to open it.
+
+- **Layout 1, 2, 4** changes how many are side by side.
+- Small buttons on a camera take a photo or start a video right there.
+- A camera that is paused or cannot be reached is shown as a line on top, with the reason.
+
+On a tablet the open camera stands beside the others:
+
+![Cam Hub on a tablet: all cameras on the left, the open one on the right](images/tablet.jpg)
+
+---
+
+## The camera page
+
+<img src="images/action.jpg" width="270" align="right" alt="Live picture on top, big buttons below, then the options">
+
+The live picture stays on top. Everything else is below it.
+
+**The row of round buttons**
+
+| Button | What it does |
+|---|---|
+| Small picture, left | Opens your last photo or video of this camera |
+| Loudspeaker | Sound on or off |
+| Big white circle | Takes a photo. LawMate and some action cameras save it on their own memory card |
+| Microphone | Hold it and talk |
+| Red dot | Starts a video, tap again to stop. Grey when this camera cannot do it |
+
+You only see the loudspeaker and the microphone when the camera can do that.
+
+**The small tiles**
+
+| Tile | What it does |
+|---|---|
+| Night boost | Makes a dark picture brighter on the screen |
+| Mirror | Swaps left and right |
+| Rotate | Turns the picture. Tap twice when it is upside down |
+| Other tiles | What your camera offers itself: its light, a photo on its own card and so on |
+
+A tile that is lit is switched on.
+
+**The rows below** open with a tap. Which ones you see depends on the camera:
+**Move**, **SD card**, **Automatic** and **Settings** (name, room, turn off). V720 cameras have more: **Night**, **Image** (lights and picture quality),
+**Motion**, **Talk**, **Live**, **Network** (put the camera on your home Wi-Fi) and **System** (restart, power off).
+
+**On top:** the gear jumps to the settings of this camera. Beside it is the camera's battery.
+
+<br clear="all">
+
+### Fill the whole screen
+
+Tap the corner symbol on the picture. Turn the phone sideways for the largest picture. Pinch with two fingers to zoom in.
+
+![One camera filling the whole screen](images/fullscreen.jpg)
+
+### Turn the camera, day and night
+
+<img src="images/baby.jpg" width="250" align="right" alt="Arrow keys to turn the camera and the day and night buttons">
+
+**Move:** hold an arrow and the camera turns; let go and it stops. A short tap moves it a little. Some cameras can also zoom and remember positions.
+
+**Night** (V720 cameras): “Day” gives colours, “Night IR” switches on the camera's invisible light. In the dark the picture is black and white, that is normal.
+
+<br clear="all">
+
+### Switch a camera off
+
+Gear → **Turn off** → **Stop in app**: this phone shows and records nothing from it any more.
+The camera itself stays on. The switch on the Cameras page brings it back. V720 cameras can also be powered off for real;
+you then have to switch them on by hand.
+
+---
+
+## Photos and videos
+
+<img src="images/media.jpg" width="230" align="right" alt="The list of saved photos and videos">
+
+**Your own** are in **Cameras → Media**, and in your phone's gallery in the folder “CamHub”. (On Android 8 and 9 only in the app.)
+
+**Those on the camera's memory card** you see with **SD card** on the camera page. The arrow copies one to your phone, the bin deletes it from the camera. On V720 cameras, tap a recording to copy it.
+
+<img src="images/files.jpg" width="330" alt="Files on the camera's memory card, with a copy and a delete button">
+
+<br clear="all">
+
+---
+
+## Alerts and automatic recording
+
+<img src="images/automatic.jpg" width="270" align="right" alt="The three automatic functions of a camera">
+
+Open the camera, then **Automatic**.
+
+- **Motion alerts:** something moves, and you get a notification with a picture. A video is saved too; it starts a few seconds *before* the movement. Too many alerts? Choose “Low”. Too few? “High”.
+- **Timed recording:** records every day between two times. The same time twice means all day.
+- **Time-lapse:** one picture every few seconds. Each day becomes one short video. “Save now” makes it at once.
+
+This goes on **with the screen off**, and after the phone restarts. Three tips:
+
+- Leave the phone on its charger. It uses battery.
+- The phone has to stay on the same Wi-Fi as the camera.
+- An old phone in a drawer is perfect for this.
+
+Some cameras only give a video stream. The app then says “Not available for this camera”.
+
+<br clear="all">
+
+---
+
+## Settings
+
+<img src="images/settings.jpg" width="270" align="right" alt="Settings for recordings and for finding cameras">
+
+| Setting | What it is for |
+|---|---|
+| My cameras | Rename, pause or remove a camera, or add one by hand |
+| Date and time stamp | Writes the time onto photos and videos |
+| Sound in videos | Records sound too, when the camera has it |
+| Delete old automatic recordings | After 3, 7 or 30 days, or never |
+| Most space they may use | 5 GB at first. When it is full, the oldest automatic videos go. **Your own photos, your own videos and time-lapses are never deleted** |
+| Scan for cameras automatically | Finds new cameras on your Wi-Fi |
+| Connect new cameras automatically | Adds them without asking |
+| Notify me about new cameras | A notification when a new camera shows up, while the app is running |
+| Appearance & language | Dark or light, English or Arabic |
+| App updates | See the next part |
+
+<br clear="all">
+
+---
+
+## Updates
+
+<img src="images/update.jpg" width="250" align="right" alt="The card that offers a new version">
+
+While the app is open it looks for a new version, soon after the start and twice a day.
+When there is one, a card appears on the Cameras page.
+
+1. Tap **Update**. The app downloads the new version.
+2. The first time, Android asks you to allow installing from CamHub. Allow it and go back.
+3. Android asks “Do you want to update this app?” Tap **Update**.
+
+Your cameras and settings stay. **Later** hides the card until the next version.
+
+You can also look yourself: **Settings → App updates → Check now**. There you can switch the automatic search off, too.
+
+**Is your version 1.7.1 or older?** Those cannot look for updates yet: [download](https://github.com/MAMF-96/CamHub/releases/latest) the new one once and install it over the old one.
+
+<br clear="all">
+
+---
+
+## Why Android asks for permissions
+
+The app asks only when it needs something. You can say no; only that one function will not work.
+
+| Android asks for | Why |
+|---|---|
+| Location | Android shows Wi-Fi names only to apps with this permission. Needed to find cameras with their own Wi-Fi. The app never reads where you are |
+| Notifications | Motion alerts, and news about new cameras |
+| Microphone | Talking through the camera |
+| Nearby devices | Only for the HTC RE, which is woken over Bluetooth |
+| Install apps | Only for updates of Cam Hub |
+
+---
+
+## When something does not work
+
+**The app does not find my camera**
+Is it on, and close? Is the phone on the *same* Wi-Fi as the camera, not on the guest Wi-Fi? Close the maker's app.
+Then look in **Settings → Scan now → What is on this Wi-Fi**. If the camera is listed there, there is often a hint about what to switch on in its own app.
+
+**It wants a password**
+Use the one from the camera's own app, not the one of your home Wi-Fi. “Camera Wi-Fi password” means the Wi-Fi the camera makes itself; look in its booklet or on a sticker.
+
+**My phone has no internet while I watch**
+Cameras with their own Wi-Fi have no internet. Tap **Leave camera Wi-Fi** when you are done.
+
+**The picture is slow or stops**
+Go closer to the camera, and charge it. Then tap **Reconnect** on the camera page, if it is there, or switch the camera off and on.
+
+**The picture is upside down**
+Tap **Rotate** twice.
+
+**The picture stays black and white**
+The night light is on. On V720 cameras open **Night** and choose **Day**.
+
+**I hear nothing**
+Tap the loudspeaker. Not every camera has a microphone, and for some kinds the app cannot play sound yet.
+
+**HTC RE: the picture disappears during a time-lapse**
+That is on purpose. This camera cannot do both at once. The picture comes back when you switch the time-lapse off.
+
+**HTC RE: I forgot the password**
+Open the memory card cover, hold the shutter button and push a paperclip onto Reset. Let go of Reset, but keep holding the shutter until you hear the start-up sound.
+
+**No alerts come**
+Is **Automatic** switched on for that camera? Are notifications allowed? Some phones stop apps to save battery: allow Cam Hub to run in the background in the phone's battery settings.
+
+**The update does not install**
+Is there space on the phone? If the app says that Android won't put the new version over the old one: remove Cam Hub and install it again from the download page. You have to add your cameras again; photos and videos in the gallery stay.
+
+**Still stuck?** [Tell us here](https://github.com/MAMF-96/CamHub/issues): which camera, which phone, and what the app says. Leave out passwords and camera numbers, everybody can read it.

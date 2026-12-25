@@ -68,6 +68,7 @@ fun SettingsScreen(vm: CamHubViewModel, arabic: Boolean) {
                     )
                 }
             }
+            UpdatesSection(vm, arabic)
             Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(if (arabic) "إصدار التطبيق" else "App version", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(APP_VERSION, fontFamily = mono, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)

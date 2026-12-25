@@ -21,7 +21,7 @@ With **Settings, Add by hand** you enter kind, address and port yourself. Camera
 | Sony camera (`SONY`) | Alpha, RX, HX, QX, Action Cam with the Camera Remote API (Smart Remote), on their own Wi-Fi | 8080, Action Cam 10000 (host 192.168.122.1) |
 | EseeCloud camera (`ESEE`) | Cameras and recorders of the EseeCloud and IP Pro apps (dvr163) | 80 |
 | DoorBird (`DOORBIRD`) | DoorBird door stations | 80 |
-| go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554 (Android), JPEG stills | 1984 |
+| go2rtc server (`GO2RTC`) | Every stream of a [go2rtc](https://github.com/AlexxIT/go2rtc) or Frigate server: RTSP live view on 8554, JPEG stills | 1984 |
 
 ## IP, ONVIF and MJPEG
 
@@ -100,8 +100,7 @@ Types of scopes, by port:
 | | |
 |---|---|
 | Cameras | Every camera with a picture stream or snapshots. Not RTSP-only cameras (PV) |
-| Android | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
-| iOS | Only while the app is open: iOS gives apps no lasting background time |
+| Background | Goes on with the screen off and after a restart of the phone, with a notification. Uses battery: keep the phone on its charger, on the camera's Wi-Fi |
 | Files | AVI, up to 5 pictures a second, with sound from V720, Z-IoT, XMEye, EseeCloud and DoorBird cameras (Settings, Recordings turns it off); time-lapses have none. The oldest motion clips and timed recordings go when they pass 5 GB (Settings, Recordings). Your own photos and recordings and time-lapses stay |
 
 Night boost changes only what is shown, not what is saved.
@@ -124,7 +123,7 @@ The V720 integration talks to the camera's own Wi-Fi hotspot, raw TCP on `192.16
 |---|---|
 | Live view and audio from the camera | Verified on one real V720 |
 | Photo and video capture to the device | Saves the current frame as a photo; recordings in progress are finished and saved when the panel closes |
-| SD card browse, download, delete | Implemented; deleting asks for confirmation |
+| SD card browse, download | Implemented |
 | Talk-back (phone microphone to camera speaker) | Press and hold the mic for 200 ms. Half-duplex: the camera's audio is muted while you talk. Best effort, see below |
 | Wi-Fi setup | SSID 1 to 32 bytes; password empty (open) or 8 to 36 characters |
 

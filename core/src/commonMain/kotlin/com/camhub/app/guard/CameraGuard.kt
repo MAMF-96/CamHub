@@ -55,8 +55,7 @@ data class GuardStatus(
 
 /**
  * Watches cameras without anybody looking: motion alerts with a clip, recording at set hours, time-lapse, and deleting
- * old automatic videos. Works as long as the app's process lives (Android keeps it alive with a foreground service while
- * [active]; iOS only while the app is open).
+ * old automatic videos. Works as long as the app's process lives (a foreground service keeps it alive while [active]).
  */
 class CameraGuard(
     private val scope: CoroutineScope,

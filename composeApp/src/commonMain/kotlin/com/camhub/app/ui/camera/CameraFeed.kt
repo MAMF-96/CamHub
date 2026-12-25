@@ -60,7 +60,7 @@ class CameraFeed internal constructor(val kind: CameraStreamKind) {
 
 /**
  * Runs the camera's picture loop while composed and the host is STARTED, or returns null for RTSP/HLS/offline cameras.
- * Decoding is conflated and capped at [maxFps]; [muted] = false plays the microphone where [pcmPlaybackSupported].
+ * Decoding is conflated and capped at [maxFps]; [muted] = false plays the microphone.
  */
 @Composable
 fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int = 15): CameraFeed? {
@@ -104,7 +104,7 @@ fun rememberCameraFeed(device: SmartDevice, muted: Boolean = true, maxFps: Int =
         }
     }
     LaunchedEffect(audio, started, muted) {
-        if (!started || audio == null || muted || !pcmPlaybackSupported) return@LaunchedEffect
+        if (!started || audio == null || muted) return@LaunchedEffect
         withContext(audioDispatcher) {
             val player = openPcmPlayer(ALaw.SAMPLE_RATE) ?: return@withContext
             try {

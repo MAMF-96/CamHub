@@ -246,8 +246,8 @@ private fun IntegrationDialog(initial: IntegrationConfig, arabic: Boolean, onSav
                                 else "Enter the camera's IP. Port 80. The username is usually admin, the password the camera's own from its app (often empty)."
                             IntegrationKind.DOORBIRD -> if (arabic) "أدخل عنوان IP للجرس واسم مستخدم وكلمة مرور من تطبيق DoorBird، لمستخدم مسموح له بالمشاهدة."
                                 else "Enter the station's IP and a user name and password from the DoorBird app, of a user who may watch."
-                            IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554 (أندرويد)، ولقطات على iOS. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
-                                else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554 (Android), snapshots on iOS. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
+                            IntegrationKind.GO2RTC -> if (arabic) "أدخل عنوان IP للخادم الذي يشغّل go2rtc أو Frigate (المنفذ 1984). تُضاف كل بثوثه ككاميرات. العرض المباشر عبر RTSP على المنفذ 8554. اسم المستخدم وكلمة المرور فقط إن كان الخادم يطلبهما. في Frigate يجب فتح المنفذين 1984 و8554."
+                                else "Enter the IP of the machine running go2rtc or Frigate (port 1984). Every stream it has is added as a camera. Live view uses RTSP on port 8554. Username/password only if the server asks for them. With Frigate, ports 1984 and 8554 must be exposed."
                         },
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -305,9 +305,9 @@ private fun CameraFields(
     Text(
         when (protocol) {
             CameraProtocol.AUTO -> if (arabic) "الأسهل: يكتشف الإعداد بنفسه." else "Easiest: figures the camera out by itself."
-            CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP — يعمل على أندرويد وiOS (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG — plays on Android and iOS (ESP32-CAM, IP Webcam app…)."
+            CameraProtocol.MJPEG -> if (arabic) "بث JPEG متتابع عبر HTTP (ESP32-CAM، تطبيق IP Webcam…)." else "HTTP motion-JPEG (ESP32-CAM, IP Webcam app…)."
             CameraProtocol.SNAPSHOT -> if (arabic) "صورة ثابتة كل ثانية — الأخف على الشبكة." else "A still every second — lightest on the network."
-            CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان؛ العرض المباشر على أندرويد، ولقطات على iOS." else "Full video + audio; live on Android, snapshots on iOS."
+            CameraProtocol.RTSP -> if (arabic) "فيديو وصوت كاملان." else "Full video + audio."
             CameraProtocol.ONVIF -> if (arabic) "يقرأ عناوين البث واللقطات من الكاميرا (Hikvision وDahua وReolink وTapo…). في Tapo أنشئ أولاً «حساب الكاميرا» من الإعدادات المتقدمة في تطبيقها." else "Asks the camera for its stream & snapshot URLs (Hikvision, Dahua, Reolink, Tapo…). Tapo: first make a “Camera Account” in the Tapo app, Advanced settings."
         },
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -344,8 +344,8 @@ private fun V720Fields(arabic: Boolean, deviceId: String, onDeviceId: (String) -
         },
     )
     Text(
-        if (arabic) "الاستماع والتحدث عبر الكاميرا يعملان على أندرويد فقط، وليس على iOS بعد. الكاميرات التي يبدأ معرّفها بـ 22 قد لا تحتوي على مكبّر صوت."
-        else "Listening and hold-to-talk work on Android only, not on iOS yet. Cameras whose ID starts with 22 may not have a speaker.",
+        if (arabic) "الكاميرات التي يبدأ معرّفها بـ 22 قد لا تحتوي على مكبّر صوت."
+        else "Cameras whose ID starts with 22 may not have a speaker.",
         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.tertiary,
     )
 }

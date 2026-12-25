@@ -245,7 +245,7 @@ class CameraIntegration(
             null
         }
         val explicit = explicitStream()
-        // MJPEG plays on Android and iOS, so it wins over RTSP when both exist.
+        // MJPEG allows photos and recording, so it wins over RTSP when both exist.
         val mjpeg = when {
             explicit != null && !explicit.startsWith("rtsp://") -> http(explicit).takeIf { looksLikeMjpeg(http, it, credentialHost = config.host) }
             // A camera with an ONVIF stream already answers: no extra probe for it.
